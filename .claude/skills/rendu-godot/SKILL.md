@@ -20,7 +20,10 @@ Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
 | Fichier | Rôle |
 | --- | --- |
 | `main.gd` | chargement, partie, sauvegarde, pause |
-| `city.gd` | zones, tuiles, collisions, rues, raccords de pont |
+| `city.gd` | zones, suivi du joueur, rues, raccords de pont |
+| `tile_cache.gd` | prépare chaque `.glb` une fois dans `data/cache_godot/` (photos en 3 finesses, sols par carrés de 100 m) |
+| `city_tile.gd` | une tuile : finesse des photos et collisions selon la distance (seuils en tête) |
+| `streamer.gd` | file de chargement en arrière-plan |
 | `player.gd`, `character.gd` | déplacements et caméra ; modèle et animation calculée |
 | `water.gd`, `water.gdshader` | reflets par caméra symétrique |
 | `terrain.gdshader` | photo aérienne, grain de près, pierre sur les murs de quai |
@@ -30,7 +33,11 @@ Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
 - Nord = -Z, Est = +X. Les zones de `City.ZONES` doivent suivre `tools/zones.py` (emprise, `z_offset`).
 - Les reflets supposent **un seul niveau d'eau** (`unified_water`).
 - Le terrain doit garder ses faces arrière masquées : la caméra des reflets regarde à travers.
-- Compresser les textures des tuiles (`Image.compress`), une par une, sinon la mémoire sature.
+- La géométrie de toutes les tuiles reste chargée ; seules les photos et les collisions suivent le joueur.
+- Pas de sol hors de 130 m : avant de déplacer le joueur au loin, `await main.load_around(point)`.
+- Ne rien installer de lourd en une image : passer par `streamer.request`, qui étale le travail.
+- Changer le format du cache : augmenter `TileCache.VERSION`.
+- Compresser les textures (`Image.compress`), une par une, sinon la mémoire sature.
 - `surfaces.size() == MAX_MESH_SURFACES` : trop de matériaux dans un objet, des bâtiments manquent.
 - Après toute modification des déplacements ou des tuiles : `--essai`. Cible : 60 images/s.
 - Toujours ouvrir les captures et les regarder avant d'annoncer un résultat.

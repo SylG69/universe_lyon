@@ -2,7 +2,9 @@ extends RefCounted
 ## Parcours automatique avec les vraies commandes du joueur : suit des rues, tombe à l'eau, s'arrête aux limites.
 
 const STREETS := ["Pont Bonaparte", "Rue Saint Jean", "Rue du Boeuf", "Quai Fulchiron", "Pont Alphonse Juin", "Montée Saint Barthélémy",
-	"Place de Fourvière", "Montée du Chemin Neuf", "Place Bellecour", "Quai Saint Antoine"]
+	"Place de Fourvière", "Montée du Chemin Neuf", "Place Bellecour", "Quai Saint Antoine",
+	"Rue de la République", "Place des Terreaux", "Montée de la Grande Côte", "Boulevard de la Croix Rousse",
+	"Quai Pierre Scize", "Grande Rue de Vaise"]
 # Les altitudes des rues (BD TOPO) et du relief (LiDAR) diffèrent jusqu'à 5 m montée du Chemin Neuf
 const HEIGHT_TOLERANCE := 5.0
 const MAX_POINTS_PER_STREET := 12
@@ -32,6 +34,7 @@ func run(game: Node) -> bool:
 		for street: String in names.keys().slice(0, 8):
 			await follow(street)
 	await reach_limit()
+	await cross_city()
 	print("ESSAI : %s" % ("réussi" if failures == 0 else "%d échec(s)" % failures))
 	return failures == 0
 
@@ -40,6 +43,12 @@ func check(ok: bool, text: String) -> void:
 	print("%s %s" % ["OK   " if ok else "ÉCHEC", text])
 	if not ok:
 		failures += 1
+
+
+func teleport(point: Vector3) -> void:
+	if not main.city.has_ground(point, 20.0):
+		await main.load_around(point)
+	player.place(main.ground_below(point))
 
 
 func wait(seconds: float) -> void:
@@ -110,13 +119,13 @@ func follow(street: String) -> void:
 		if item[0].to_lower().replace("-", " ") != street.to_lower().replace("-", " "):
 			continue
 		var line: PackedVector3Array = item[1]
-		var inside := Array(line).filter(func(p: Vector3) -> bool: return maxf(absf(p.x), absf(p.z)) < main.city.zone.half.x - 5)
+		var inside := Array(line).filter(func(p: Vector3) -> bool: return main.city.limits.grow(-5.0).has_point(Vector2(p.x, p.z)))
 		# Certains tronçons relient une rue basse au pont du dessus par une rampe impossible
 		var steep := range(inside.size() - 1).any(func(i: int) -> bool:
 			return absf(inside[i + 1].y - inside[i].y) > 0.39 * Vector2(inside[i + 1].x - inside[i].x, inside[i + 1].z - inside[i].z).length())
 		if steep or inside.size() < 2 or total >= MAX_POINTS_PER_STREET:
 			continue
-		player.place(main.ground_below(inside[0] + Vector3.UP * 3))
+		await teleport(inside[0] + Vector3.UP * 3)
 		await wait(0.3)
 		for p: Vector3 in inside.slice(1):
 			total += 1
@@ -124,7 +133,7 @@ func follow(street: String) -> void:
 				reached += 1
 			else:
 				print("       bloqué vers %s, joueur en %s" % [p, player.global_position])
-				player.place(main.ground_below(p + Vector3.UP * 3))
+				await teleport(p + Vector3.UP * 3)
 		if not shot:
 			shot = true
 			await screenshot(street.to_snake_case())
@@ -135,23 +144,50 @@ func follow(street: String) -> void:
 
 
 func fall_in_water() -> void:
-	player.place(main.ground_below(main.city.zone.start + Vector3.UP * 5))
+	await teleport(main.city.zone.start + Vector3.UP * 5)
 	await wait(1.5)
 	var dry := player.last_dry
 	var fell := [false]
 	player.fell_in_water.connect(func() -> void: fell[0] = true, CONNECT_ONE_SHOT)
-	var middle: Vector3 = main.city.water_meshes[0].global_transform * main.city.water_meshes[0].get_aabb().get_center()
-	for mesh: MeshInstance3D in main.city.water_meshes:
-		# Centre d'un triangle d'eau au hasard, loin des ponts
-		var faces := mesh.mesh.get_faces()
-		middle = mesh.global_transform * faces[faces.size() / 6 * 3]
-	player.global_position = middle + Vector3.UP
+	# Milieu de la Saône, 40 m au nord du pont Bonaparte
+	player.global_position = Vector3(150, main.water.level + 2.0, 40)
 	await wait(3.0)
 	check(fell[0] and player.global_position.distance_to(dry) < 1.0, "chute dans l'eau, retour sur la berge")
 
 
 func reach_limit() -> void:
-	player.place(main.ground_below(Vector3(main.city.zone.half.x - 4, 150, 300)))
+	var edge: float = main.city.limits.end.x
+	await teleport(Vector3(edge - 4, 180, 300))
 	await wait(0.5)
-	await run_to(Vector3(main.city.zone.half.x + 20, 0, 300))
-	check(player.global_position.x < main.city.zone.half.x and player.global_position.y > -5, "arrêt au bord de la zone")
+	await run_to(Vector3(edge + 20, 0, 300))
+	check(player.global_position.x < edge and player.global_position.y > -5, "arrêt au bord de la zone")
+
+
+## Vole d'un bout à l'autre sans écran de chargement, à la vitesse d'une voiture, et mesure les à-coups.
+func cross_city() -> void:
+	const SPEED := 14.0
+	var area: Rect2 = main.city.limits.grow(-60.0)
+	var from := Vector3(area.position.x, 130, area.end.y)
+	var to := Vector3(area.end.x, 130, area.position.y)
+	await teleport(from)
+	player.set_flying(true)
+	var frames: Array[float] = []
+	var late := 0
+	var travelled := 0.0
+	var last := Time.get_ticks_usec()
+	var video := 0.0
+	while travelled < minf(from.distance_to(to), 1500.0):
+		await main.get_tree().process_frame
+		var now := Time.get_ticks_usec()
+		frames.append((now - last) / 1000.0)
+		last = now
+		travelled += SPEED * frames[-1] / 1000.0
+		player.global_position = from.move_toward(to, travelled)
+		late += 0 if main.city.has_ground(player.global_position, 2.0) else 1
+		video = maxf(video, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1e6)
+	player.set_flying(false)
+	frames.sort()
+	print("Traversée : %.0f m, %.0f images/s en moyenne, 1 %% des images au-delà de %.0f ms, pire %.0f ms, mémoire vidéo %.0f Mo au plus" % [
+		travelled, frames.size() * 1000.0 / frames.reduce(func(a: float, b: float) -> float: return a + b),
+		frames[int(frames.size() * 0.99)], frames[-1], video])
+	check(late == 0, "sol toujours chargé sous le joueur (%d images en retard)" % late)

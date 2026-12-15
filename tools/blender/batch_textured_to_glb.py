@@ -2,9 +2,11 @@
 
 Nécessite data/ rempli par tools/ign/ et les archives LYON_*_2018.zip dans data/sources/.
 Zone sans maquettes (tools/zones.py) : volumes simples et ponts de la BD TOPO, sous la même photo aérienne.
-Lancement : blender --background --python tools/blender/batch_textured_to_glb.py [-- --zone fleurieux]
+Lancement : blender --background --python tools/blender/batch_textured_to_glb.py [-- --zone fleurieux] [--manquantes]
+--manquantes : ne génère que les tuiles absentes, pour reprendre un lot interrompu.
 Voir docs/PIPELINE.md.
 """
+import gc
 import glob
 import json
 import os
@@ -20,6 +22,7 @@ from mathutils.geometry import tessellate_polygon
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import batch_terrain_and_buildings_to_glb as base  # noqa: E402
 import citygml  # noqa: E402
+import glb  # noqa: E402
 import import_buildings_geojson as buildings  # noqa: E402
 import roads  # noqa: E402
 import terrain  # noqa: E402
@@ -30,6 +33,7 @@ OUTPUT_GLB_DIR = os.path.join(base.DATA_DIR, "export_texture")
 MAX_TEXTURE = 2048  # côté maximal des photos de façade, en pixels
 SHEET = 4096  # côté des planches regroupant les photos
 PADDING = 8
+PHOTOS = {}  # {nom de l'image provisoire: fichier}, voir photo_material
 REPLACED_OVERLAP = 0.5  # part d'emprise au-delà de laquelle un modèle détaillé remplace le simple
 
 
@@ -55,7 +59,7 @@ def load_city():
     """Retourne [(archive, objet, est un pont)], les modèles détaillés remplaçant les simples."""
     plain, detailed = [], []
     for path in sorted(glob.glob(SOURCES)):
-        houses, monuments, bridges = citygml.load_archive(path)
+        houses, monuments, bridges = citygml.load_archive(path, base.ZONE["extent"])
         for obj in houses + monuments + bridges:
             obj.archive = path
             obj.is_bridge = "PONT" in obj.source.upper()
@@ -83,6 +87,23 @@ def load_city():
         kept.append(obj)
     print(f"{len(plain) - len(kept)} modèles simples remplacés par une version détaillée")
     return unique(detailed + kept)
+
+
+def uncovered(features: list, city) -> list:
+    """Bâtiments de la BD TOPO absents des maquettes : arrondissement non téléchargé, oubli ou construction récente."""
+    if not city:
+        return features
+    low = np.array([o.min[:2] for o in city]) + 1.0  # 1 m de tolérance entre les deux sources
+    high = np.array([o.max[:2] for o in city]) - 1.0
+    kept = []
+    for feature in features:
+        geometry = feature["geometry"]
+        polygon = geometry["coordinates"][0] if geometry["type"] == "MultiPolygon" else geometry["coordinates"]
+        ring = np.array([p[:2] for p in polygon[0]])
+        # Les maquettes regroupent parfois tout un pâté de maisons : tester l'emprise, pas le contour
+        if not ((low < ring.max(axis=0)) & (high > ring.min(axis=0))).all(axis=1).any():
+            kept.append(feature)
+    return kept
 
 
 def triangulate(rings):
@@ -136,9 +157,11 @@ class Textures:
             factor = min(1.0, MAX_TEXTURE / max(width, height))
             sizes[key] = max(1, round(width * factor)), max(1, round(height * factor))
             if repeated:
-                placements[key] = photo_material(f"Photo_{name}_{index}", image), np.ones(2), np.zeros(2)
-            else:
-                bpy.data.images.remove(image)
+                # Deux archives peuvent contenir des photos différentes du même nom : fichier distinct
+                path = os.path.join(self.folder, f"{name}_{index}_{os.path.basename(key[1])}")
+                os.replace(image.filepath, path)
+                placements[key] = photo_material(f"Photo_{name}_{index}", path), np.ones(2), np.zeros(2)
+            bpy.data.images.remove(image)
 
         sheets = pack({key: size for key, size in sizes.items() if key not in placements})
         for number, sheet in enumerate(sheets):
@@ -166,7 +189,7 @@ class Textures:
         result.filepath_raw, result.file_format = path, "JPEG"
         result.save()
         bpy.data.images.remove(result)
-        return bpy.data.images.load(path)
+        return path
 
 
 def pack(sizes: dict):
@@ -190,7 +213,10 @@ def pack(sizes: dict):
     return sheets
 
 
-def photo_material(name: str, image):
+def photo_material(name: str, path: str):
+    """L'image est provisoire : glb.replace_images met la vraie photo dans le fichier exporté."""
+    image = bpy.data.images.new(f"Image_{name}", 4, 4)
+    PHOTOS[image.name] = path
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nodes, links = mat.node_tree.nodes, mat.node_tree.links
@@ -237,7 +263,7 @@ def create_city_object(name, objects, textures, offset, collection):
 
 def drape_photo(terrain_object, path: str, tile_size: float):
     """Plaque la photo aérienne, qui couvre exactement la tuile centrée sur l'origine."""
-    mat = photo_material(f"Ortho_{terrain_object.name}", bpy.data.images.load(path))
+    mat = photo_material(f"Ortho_{terrain_object.name}", path)
     mesh = terrain_object.data
     mesh.materials.clear()
     mesh.materials.append(mat)
@@ -267,6 +293,8 @@ def run_batch():
         for filename, info in manifest.items():
             stem = os.path.splitext(filename)[0]
             tile_name = "_".join(part.capitalize() for part in stem.split("_"))
+            if "--manquantes" in sys.argv and os.path.exists(os.path.join(OUTPUT_GLB_DIR, f"{tile_name}.glb")):
+                continue
             b = info["tile_bounds"]
             offset = np.array([info["offset_x"], info["offset_y"], base.Z_OFFSET])
             collection = buildings.get_or_create_collection(tile_name)
@@ -286,9 +314,18 @@ def run_batch():
                 if info["building_count"]:
                     result.append(base.create_buildings(
                         filename, info, tile_name, base.elevation_of(filename), collection))
+            elif info["building_count"]:
+                result.append(base.create_buildings(
+                    filename, info, f"{tile_name}_Complement", base.elevation_of(filename), collection,
+                    lambda features: uncovered(features, [o for o in city if not o.is_bridge])))
             result = [o for o in result if o]
             bpy.context.view_layer.update()
-            buildings.export_objects_glb(result, os.path.join(OUTPUT_GLB_DIR, f"{tile_name}.glb"))
+            # Fichier définitif renommé en dernier : une interruption ne laisse pas de tuile à moitié écrite
+            output = os.path.join(OUTPUT_GLB_DIR, f"{tile_name}.glb")
+            buildings.export_objects_glb(result, output + ".tmp.glb")
+            glb.replace_images(output + ".tmp.glb", PHOTOS)
+            os.replace(output + ".tmp.glb", output)
+            PHOTOS.clear()
             print(f"[{tile_name}] {len(inside) if detailed else info['building_count']} bâtiments et ponts")
 
             for obj in result:
@@ -298,6 +335,13 @@ def run_batch():
                 bpy.data.materials.remove(mat)
             for image in list(bpy.data.images):
                 bpy.data.images.remove(image)
+            for mesh in [m for m in bpy.data.meshes if not m.users]:
+                bpy.data.meshes.remove(mesh)
+            for name in os.listdir(folder):  # sur certaines machines ce dossier est en mémoire
+                os.remove(os.path.join(folder, name))
+            for obj in inside:
+                obj.polygons = None  # seule l'emprise sert encore aux tuiles voisines
+            gc.collect()
 
 
 if __name__ == "__main__":

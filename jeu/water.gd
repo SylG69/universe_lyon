@@ -13,19 +13,9 @@ var camera := Camera3D.new()
 var bounds: Array[AABB] = []
 
 
-func setup(meshes: Array[MeshInstance3D], environment: Environment) -> void:
+func setup(environment: Environment) -> void:
 	process_priority = 100  # après les déplacements de la caméra du joueur
 	material.shader = load("res://water.gdshader")
-	for mesh in meshes:
-		mesh.material_override = material
-		mesh.layers = WATER_LAYER
-		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		level = mesh.global_position.y + mesh.get_aabb().position.y
-		bounds.append(mesh.global_transform * mesh.get_aabb())
-	if meshes.is_empty():
-		set_process(false)
-		return
-
 	# Les couleurs restent linéaires : l'image finale applique la tonalité une seule fois
 	var plain: Environment = environment.duplicate()
 	plain.tonemap_mode = Environment.TONE_MAPPER_LINEAR
@@ -37,6 +27,14 @@ func setup(meshes: Array[MeshInstance3D], environment: Environment) -> void:
 	add_child(viewport)
 	material.set_shader_parameter("reflection", viewport.get_texture())
 	material.set_shader_parameter("waves", make_waves())
+
+
+func add_mesh(mesh: MeshInstance3D) -> void:
+	mesh.material_override = material
+	mesh.layers = WATER_LAYER
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	level = mesh.global_position.y + mesh.get_aabb().position.y
+	bounds.append(mesh.global_transform * mesh.get_aabb())
 
 
 func make_waves() -> NoiseTexture2D:

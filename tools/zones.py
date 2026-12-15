@@ -10,8 +10,8 @@ DEFAULT = "lyon"
 # maquettes : façades réelles de la Métropole disponibles ; sinon volumes simples de la BD TOPO
 # plans_d_eau : un niveau mesuré par plan d'eau (étangs étagés) au lieu d'un seul pour la zone
 ZONES = {
-    # Vieux Lyon et Fourvière
-    "lyon": {"extent": (841500, 6519000, 842500, 6520000), "z_offset": 160.0, "data": DATA,
+    # Vieux Lyon, Fourvière, Presqu'île nord, 1er, sud du 4e et du 9e (Vaise)
+    "lyon": {"extent": (840000, 6519000, 843000, 6522000), "z_offset": 160.0, "data": DATA,
              "maquettes": True, "plans_d_eau": False},
     # Bourg et halte ferroviaire de Fleurieux-sur-l'Arbresle ; à l'ouest de GRID_ORIGIN : tuiles x-4 et x-3
     "fleurieux": {"extent": (828000, 6527000, 829000, 6529000), "z_offset": 240.0,

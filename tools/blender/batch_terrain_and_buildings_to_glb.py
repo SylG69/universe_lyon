@@ -65,8 +65,8 @@ def load_water(manifest: dict) -> list:
     return terrain.water_bodies(load_features(WATER_GEOJSON), manifest, elevation_of, ZONE["plans_d_eau"])
 
 
-def create_buildings(filename: str, info: dict, tile_name: str, elevation, collection):
-    """Volumes simples de la BD TOPO, posés sur le terrain."""
+def create_buildings(filename: str, info: dict, tile_name: str, elevation, collection, select=None):
+    """Volumes simples de la BD TOPO, posés sur le terrain. select filtre la liste des bâtiments."""
     offset_x, offset_y = float(info["offset_x"]), float(info["offset_y"])
 
     def sample_ground(x: float, y: float):
@@ -75,6 +75,10 @@ def create_buildings(filename: str, info: dict, tile_name: str, elevation, colle
 
     with open(os.path.join(INPUT_GEOJSON_DIR, filename), encoding="utf-8") as f:
         data = json.load(f)
+    if select:
+        data["features"] = select(data["features"])
+        if not data["features"]:
+            return None
     return buildings.create_buildings_object(
         data, f"{tile_name}_Buildings", collection, offset_x, offset_y, sample_ground, Z_OFFSET
     )

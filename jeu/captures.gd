@@ -26,6 +26,8 @@ func run(main: Node) -> void:
 		camera.position = view[1]
 		camera.look_at(view[2])
 		camera.fov = rad_to_deg(2 * atan(18.0 / view[3]))
+		main.city.set_focus(view[1])
+		await main.wait_for_city()
 		for i in 30:
 			await tree.process_frame
 		var start := Time.get_ticks_usec()

@@ -50,8 +50,17 @@ def _polygons(element, kind="", found=None):
     return found
 
 
-def read_gml(archive: zipfile.ZipFile, gml_name: str):
-    """Retourne les CityObject d'un fichier, en Lambert 93. Les images sont des chemins dans l'archive."""
+def _touches(polygons, extent) -> bool:
+    points = np.concatenate([rings[0][1] for rings, _ in polygons])
+    x, y = cc46_to_lambert93(points[:, 0], points[:, 1])
+    return x.max() >= extent[0] and x.min() < extent[2] and y.max() >= extent[1] and y.min() < extent[3]
+
+
+def read_gml(archive: zipfile.ZipFile, gml_name: str, extent=None):
+    """
+    Retourne les CityObject d'un fichier, en Lambert 93. Les images sont des chemins dans l'archive.
+    extent (xmin, ymin, xmax, ymax) : ignore les objets entièrement dehors, pour économiser la mémoire.
+    """
     names = {n.lower(): n for n in archive.namelist()}
     folder = posixpath.dirname(gml_name)
     uv_of, image_of = {}, {}
@@ -65,7 +74,10 @@ def read_gml(archive: zipfile.ZipFile, gml_name: str):
                 image = names.get(posixpath.join(folder, uri).lower())
                 for coords in element.iter(f"{app}textureCoordinates"):
                     ring = coords.get("ring", "").lstrip("#")
-                    uv_of[ring] = np.array(coords.text.split(), dtype=np.float64).reshape(-1, 2)
+                    try:
+                        uv_of[ring] = np.array(coords.text.split(), dtype=np.float64).reshape(-1, 2)
+                    except ValueError:  # valeurs « -1.#IND00 » dans certains fichiers : face laissée sans photo
+                        continue
                     image_of[ring] = image
                 element.clear()
             elif tag == "cityObjectMember":
@@ -74,7 +86,7 @@ def read_gml(archive: zipfile.ZipFile, gml_name: str):
                     rings = [(r.get(f"{GML}id"), _ring_points(r)) for r in polygon.iter(f"{GML}LinearRing")]
                     if rings and len(rings[0][1]) >= 4:
                         polygons.append((rings, kind))
-                if polygons:
+                if polygons and (extent is None or _touches(polygons, extent)):
                     members.append(polygons)
                 element.clear()
 
@@ -95,7 +107,7 @@ def read_gml(archive: zipfile.ZipFile, gml_name: str):
     return objects
 
 
-def load_archive(path: str):
+def load_archive(path: str, extent=None):
     """Retourne (bâtiments, monuments, ponts) d'une archive d'arrondissement."""
     buildings, monuments, bridges = [], [], []
     with zipfile.ZipFile(path) as archive:
@@ -111,5 +123,5 @@ def load_archive(path: str):
                 target = buildings
             else:
                 continue
-            target.extend(read_gml(archive, name))
+            target.extend(read_gml(archive, name, extent))
     return buildings, monuments, bridges

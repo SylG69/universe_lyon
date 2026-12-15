@@ -9,6 +9,7 @@ const WALK_SPEED := 2.5
 const RUN_SPEED := 8.0
 const JUMP_SPEED := 4.5
 const STEP_HEIGHT := 0.55  # bordures et petites marches franchies sans sauter
+const LOWEST := -50.0
 const FLY_SPEED := 30.0
 const MOUSE_SENSITIVITY := 0.0025
 const EYE_HEIGHT := 1.65
@@ -21,7 +22,7 @@ const KEYS := {
 }
 
 var water_level := -INF
-var limit := Vector2(498, 498)  # bords de la zone pour la caméra libre
+var city: City
 var first_person := false
 var flying := false
 var last_dry := Vector3.ZERO
@@ -122,10 +123,13 @@ func _physics_process(delta: float) -> void:
 		direction.y += Input.get_axis("descendre", "sauter")
 		var fast := 4.0 if Input.is_action_pressed("courir") else 1.0
 		global_position += direction * FLY_SPEED * fast * delta
+		var area := city.limits.grow(-2.0)
 		global_position = global_position.clamp(
-			Vector3(-limit.x, maxf(water_level, -50.0) + 0.5, -limit.y), Vector3(limit.x, 600, limit.y))
+			Vector3(area.position.x, maxf(water_level, -50.0) + 0.5, area.position.y), Vector3(area.end.x, 600, area.end.y))
 		return
 
+	if not city.has_ground(global_position, 2.0):
+		return  # le sol n'est pas encore chargé ici : attendre plutôt que tomber
 	var direction := Basis(Vector3.UP, arm.rotation.y) * Vector3(input.x, 0, input.y)
 	var target := direction * (RUN_SPEED if Input.is_action_pressed("courir") else WALK_SPEED)
 	var acceleration := 40.0 if is_on_floor() else 8.0
@@ -141,7 +145,8 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	body.animate(delta, Vector2(velocity.x, velocity.z).length(), is_on_floor())
 
-	if global_position.y < water_level - 0.6:
+	# Second cas : passé sous le sol, par exemple après une sauvegarde faite avec d'autres tuiles
+	if global_position.y < maxf(water_level - 0.6, LOWEST):
 		place(last_dry, arm.rotation.y)
 		fell_in_water.emit()
 	elif is_on_floor() and global_position.y > water_level + 0.3:
