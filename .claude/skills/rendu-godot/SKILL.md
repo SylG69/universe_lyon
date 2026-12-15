@@ -1,24 +1,36 @@
 ---
 name: rendu-godot
-description: Afficher les tuiles de Lyon dans Godot 4, produire des captures, régler lumière, eau et shaders, mesurer les images par seconde. À utiliser pour tout travail visuel ou de performance dans Godot, et pour vérifier une tuile générée.
+description: Lancer et modifier le jeu Godot 4 (dossier jeu/) - balade, personnages animés, eau et reflets, collisions, zones, captures, parcours d'essai, images par seconde. À utiliser pour tout travail dans Godot, et pour vérifier une tuile générée.
 ---
 
-# Rendu Godot 4
+# Jeu Godot 4
 
-Moteur retenu : Godot 4 sur PC (testé en 4.8, Forward+). Aperçu : `tools/apercu_godot/`.
+Godot 4.8, Forward+, Jolt. Projet : `jeu/`. Les tuiles et personnages sont lus dans `data/` au lancement, pas importés.
 
 ```bash
-godot --path tools/apercu_godot --disable-vsync   # captures dans data/rendus/godot_reel_*.png
+godot --headless --path jeu --import         # après un clone ou l'ajout d'un class_name
+godot --path jeu                             # jouer dans Lyon
+godot --path jeu -- --zone fleurieux         # autre zone
+godot --path jeu -- --essai                  # parcours automatique, data/rendus/jeu_essai_*.png, code 1 si échec
+godot --path jeu -- --captures               # vues fixes et images/s, data/rendus/jeu_*.png
 ```
 
 Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
 
+| Fichier | Rôle |
+| --- | --- |
+| `main.gd` | chargement, partie, sauvegarde, pause |
+| `city.gd` | zones, tuiles, collisions, rues, raccords de pont |
+| `player.gd`, `character.gd` | déplacements et caméra ; modèle et animation calculée |
+| `water.gd`, `water.gdshader` | reflets par caméra symétrique |
+| `terrain.gdshader` | photo aérienne, grain de près, pierre sur les murs de quai |
+
 ## Règles
 
-- Nord = -Z, Est = +X : une tuile se place en `(offset_x - X0, 0, Y0 - offset_y)`.
-- Les vues à capturer sont dans `VIEWS` (`main.gd`).
-- Compresser les textures (`Image.compress`), sinon la mémoire vidéo sature.
-- Mesurer les images par seconde après quelques dizaines d'images, sans synchronisation verticale. Cible : 60.
-- En cas de lenteur, compter d'abord les matériaux, puis baisser ombres, SSR et SSAO.
+- Nord = -Z, Est = +X. Les zones de `City.ZONES` doivent suivre `tools/zones.py` (emprise, `z_offset`).
+- Les reflets supposent **un seul niveau d'eau** (`unified_water`).
+- Le terrain doit garder ses faces arrière masquées : la caméra des reflets regarde à travers.
+- Compresser les textures des tuiles (`Image.compress`), une par une, sinon la mémoire sature.
 - `surfaces.size() == MAX_MESH_SURFACES` : trop de matériaux dans un objet, des bâtiments manquent.
+- Après toute modification des déplacements ou des tuiles : `--essai`. Cible : 60 images/s.
 - Toujours ouvrir les captures et les regarder avant d'annoncer un résultat.

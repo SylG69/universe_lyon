@@ -1,7 +1,8 @@
 """Génère un .glb par tuile avec façades, toits, ponts et monuments réels (maquettes 3D 2018).
 
 Nécessite data/ rempli par tools/ign/ et les archives LYON_*_2018.zip dans data/sources/.
-Lancement : blender --background --python tools/blender/batch_textured_to_glb.py
+Zone sans maquettes (tools/zones.py) : volumes simples et ponts de la BD TOPO, sous la même photo aérienne.
+Lancement : blender --background --python tools/blender/batch_textured_to_glb.py [-- --zone fleurieux]
 Voir docs/PIPELINE.md.
 """
 import glob
@@ -20,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import batch_terrain_and_buildings_to_glb as base  # noqa: E402
 import citygml  # noqa: E402
 import import_buildings_geojson as buildings  # noqa: E402
+import roads  # noqa: E402
 import terrain  # noqa: E402
 
 SOURCES = os.path.join(base.DATA_DIR, "sources", "LYON_*_2018.zip")
@@ -249,11 +251,16 @@ def drape_photo(terrain_object, path: str, tile_size: float):
 def run_batch():
     with open(base.TILES_OFFSETS_JSON, encoding="utf-8") as f:
         manifest = json.load(f)
-    water = base.load_features(base.WATER_GEOJSON)
-    level = terrain.water_level(water, manifest, base.elevation_of)
-    city = load_city()
-    if not city:
-        raise FileNotFoundError(f"Aucune maquette trouvée : {SOURCES}")
+    bodies = base.load_water(manifest)
+    detailed = base.ZONE["maquettes"]
+    city, bridges = [], []
+    if detailed:
+        city = load_city()
+        if not city:
+            raise FileNotFoundError(f"Aucune maquette trouvée : {SOURCES}")
+    else:  # les rues se voient sur la photo : seuls les ponts sont à construire
+        _, bridges = roads.load_sections(
+            base.load_features(base.ROADS_GEOJSON), lambda x, y: base.ground_at(manifest, x, y))
 
     with tempfile.TemporaryDirectory() as folder:
         textures = Textures(folder)
@@ -264,8 +271,7 @@ def run_batch():
             offset = np.array([info["offset_x"], info["offset_y"], base.Z_OFFSET])
             collection = buildings.get_or_create_collection(tile_name)
             result = terrain.create_terrain_and_water(
-                tile_name, base.elevation_of(filename), b, offset[0], offset[1], base.Z_OFFSET, water, level,
-                collection)
+                tile_name, base.elevation_of(filename), b, offset[0], offset[1], base.Z_OFFSET, bodies, collection)
             drape_photo(result[0], os.path.join(ORTHO_DIR, f"{stem}.jpg"), b["xmax"] - b["xmin"])
 
             inside = [o for o in city if b["xmin"] <= o.center[0] < b["xmax"] and b["ymin"] <= o.center[1] < b["ymax"]]
@@ -273,10 +279,17 @@ def run_batch():
                 result.append(create_city_object(
                     f"{tile_name}_{suffix}", [o for o in inside if o.is_bridge == is_bridge],
                     textures, offset, collection))
+            if not detailed:
+                result += roads.create_road_objects(
+                    tile_name, [], bridges, base.elevation_of(filename).sample_mesh, b,
+                    offset[0], offset[1], base.Z_OFFSET, collection)
+                if info["building_count"]:
+                    result.append(base.create_buildings(
+                        filename, info, tile_name, base.elevation_of(filename), collection))
             result = [o for o in result if o]
             bpy.context.view_layer.update()
             buildings.export_objects_glb(result, os.path.join(OUTPUT_GLB_DIR, f"{tile_name}.glb"))
-            print(f"[{tile_name}] {len(inside)} bâtiments et ponts")
+            print(f"[{tile_name}] {len(inside) if detailed else info['building_count']} bâtiments et ponts")
 
             for obj in result:
                 buildings.remove_previous_object(obj.name)

@@ -10,7 +10,11 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "blender"))
 import import_buildings_geojson as buildings  # noqa: E402
 import roads  # noqa: E402
+import terrain  # noqa: E402
 from projection import CC46, LAMBERT_93, cc46_to_lambert93  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import zones  # noqa: E402
 
 X, Y = 842000.0, 6519000.0
 
@@ -62,6 +66,39 @@ class PipelineTest(unittest.TestCase):
         x, y = CC46.forward(*LAMBERT_93.inverse(X, Y))
         self.assertLess(abs(x - 1842000), 1000)
         np.testing.assert_allclose(cc46_to_lambert93(x, y), (X, Y), atol=1e-3)
+
+    def test_zones(self):
+        lyon = zones.current(["script.py"])
+        self.assertEqual((lyon["extent"], lyon["z_offset"], lyon["data"].name),
+                         ((841500, 6519000, 842500, 6520000), 160.0, "data"))
+        self.assertIs(zones.current(["blender", "--", "--zone", "fleurieux"]), zones.ZONES["fleurieux"])
+        for argv in (["--zone"], ["--zone", "paris"]):
+            with self.assertRaises(SystemExit):
+                zones.current(argv)
+        folders = [zone["data"] for zone in zones.ZONES.values()]
+        self.assertEqual(len(set(folders)), len(folders))
+        for zone in zones.ZONES.values():
+            self.assertFalse(any(value % 500 for value in zone["extent"]))
+
+    def test_each_pond_keeps_its_own_level(self):
+        def pond(x0, persistance="Permanent"):
+            return {"properties": {"persistance": persistance},
+                    "geometry": {"type": "Polygon", "coordinates": [square(x0, 20, x0 + 20, 40)]}}
+
+        class Steps:  # deux étangs étagés, à 10 et 30 m
+            @staticmethod
+            def sample(x, y):
+                return np.where(x < 50, 10.0, 30.0)
+
+        bounds = {"xmin": 0, "ymin": 0, "xmax": 100, "ymax": 100}
+        water = [pond(10), pond(70), pond(40, "Intermittent")]
+        bodies = terrain.water_bodies(water, {"t": {"tile_bounds": bounds}}, lambda _: Steps, True)
+        self.assertEqual([level for _, level, _ in bodies], [10, 30])
+        ground, surface = terrain.create_terrain_and_water(
+            "Etangs", Steps, bounds, 0, 0, 0, bodies, bpy.context.scene.collection)
+        for vertex in surface.data.vertices:
+            self.assertEqual(vertex.co.z, 10 if vertex.co.x < 50 else 30)
+        self.assertEqual({round(v.co.z) for v in ground.data.vertices}, {7, 10, 27, 30})
 
 
 if __name__ == "__main__":

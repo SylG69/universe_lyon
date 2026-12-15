@@ -2,24 +2,28 @@
 
 Produit les mêmes fichiers que tools/qgis/ : tuiles GeoJSON, tuiles MNT .npz, tiles_offsets.json,
 plus rues.geojson et eau.geojson pour toute la zone.
-Lancement : python3 tools/ign/fetch_ign_tiles.py (nécessite numpy). Voir docs/PIPELINE.md.
+Lancement : python3 tools/ign/fetch_ign_tiles.py [--zone fleurieux] (nécessite numpy). Voir docs/PIPELINE.md.
 """
 import json
 import math
+import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 import numpy as np
 
-# Emprise en Lambert 93 (xmin, ymin, xmax, ymax), alignée sur la grille : Vieux Lyon et Fourvière
-EXTENT = (841500, 6519000, 842500, 6520000)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import zones  # noqa: E402
+
+ZONE = zones.current()
+EXTENT = ZONE["extent"]  # emprises dans tools/zones.py
 TILE_SIZE = 500
 GRID_ORIGIN = (830000, 6500000)  # identique à tools/qgis/
 PIXEL = 0.5
 MARGIN = 100  # débord du MNT autour de chaque tuile (m)
 
-DATA = Path(__file__).resolve().parents[2] / "data"
+DATA = ZONE["data"]
 WFS = "https://data.geopf.fr/wfs/ows"
 WMS = "https://data.geopf.fr/wms-r"
 MNT_LAYER = "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"

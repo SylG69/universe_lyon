@@ -33,7 +33,24 @@ Les données brutes (MNT/MNS LiDAR HD au pas de 50 cm, emprises bâties, voirie,
 
 ### Récupération directe à l'IGN (voie utilisée)
 
-[`tools/ign/fetch_ign_tiles.py`](../tools/ign/fetch_ign_tiles.py) remplace toute l'étape QGIS : il télécharge les bâtiments, les rues et les cours d'eau (BD TOPO) et le MNT (LiDAR HD) sur la Géoplateforme, et range les tuiles dans `data/` (non versionné). Régler `EXTENT` pour changer de zone. Première zone générée : Vieux Lyon et Fourvière, 1 km².
+[`tools/ign/fetch_ign_tiles.py`](../tools/ign/fetch_ign_tiles.py) remplace toute l'étape QGIS : il télécharge les bâtiments, les rues et les cours d'eau (BD TOPO) et le MNT (LiDAR HD) sur la Géoplateforme, et range les tuiles dans `data/` (non versionné). Première zone générée : Vieux Lyon et Fourvière, 1 km².
+
+#### Plusieurs zones
+
+Les zones sont décrites dans [`tools/zones.py`](../tools/zones.py) : emprise alignée sur 500 m, `z_offset`, dossier, maquettes disponibles ou non. Les scripts IGN et Blender acceptent `--zone <nom>` (Lyon par défaut) :
+
+```
+python tools/ign/fetch_ign_tiles.py --zone fleurieux
+python tools/blender/batch_textured_to_glb.py --zone fleurieux
+blender --background --python tools/blender/batch_textured_to_glb.py -- --zone fleurieux
+```
+
+Fleurieux-sur-l'Arbresle (bourg et halte, 1 × 2 km, `z_offset` 240) est rangée dans `data/zones/fleurieux/`, avec la même organisation que `data/`.
+
+- Elle est à l'ouest de `GRID_ORIGIN` : les numéros de tuiles en X sont négatifs (`tile_x-4_y55`).
+- Hors Métropole, pas de maquettes : volumes simples et ponts de la BD TOPO sous la photo aérienne.
+- Étangs étagés : un niveau mesuré par plan d'eau permanent ; les bassins intermittents restent à sec.
+- Des abris sous les arbres sont trop hauts : la BD TOPO y a mesuré la cime.
 
 La `hauteur` de la BD TOPO est mesurée depuis le point de sol le plus bas du bâtiment. Le batch utilise donc de préférence `altitude_minimale_toit`.
 
@@ -93,7 +110,7 @@ blender --background --python tools/blender/batch_terrain_and_buildings_to_glb.p
 
 - **Repère** : chaque tuile est centrée sur son propre offset ; le moteur la replace grâce à `tiles_offsets.json`. `Z_OFFSET` est commun à toute la ville.
 - **Raccords** : le terrain va d'un bord exact à l'autre de la tuile, donc deux voisines partagent les mêmes points de bord.
-- **Eau** ([`terrain.py`](../tools/blender/terrain.py)) : niveau mesuré par le LiDAR, lit creusé de 3 m. Un seul niveau pour toute la zone : à revoir avant d'ajouter le Rhône.
+- **Eau** ([`terrain.py`](../tools/blender/terrain.py)) : niveau mesuré par le LiDAR, lit creusé de 3 m. Un seul niveau pour toute la zone de Lyon : à revoir avant d'ajouter le Rhône.
 - **Rues** ([`roads.py`](../tools/blender/roads.py)) : largeur BD TOPO, plaquées sur le terrain. Tunnels et projets écartés.
 - **Ponts** : tablier et garde-corps, posés sur le terrain aux deux extrémités. Les altitudes BD TOPO des ponts ne sont pas fiables (certaines décrivent le quai).
 - **Orientation des faces** : Godot masque les faces vues de dos, Blender non. Contrôler tout nouveau maillage dans Godot.
@@ -107,7 +124,7 @@ blender --background --python tools/blender/batch_terrain_and_buildings_to_glb.p
 - Télécharger d'abord les archives `LYON_<n>EME_2018.zip` des arrondissements couverts dans `data/sources/` (environ 3 Go chacune).
 - Les maquettes sont en CC46 : conversion par [`projection.py`](../tools/blender/projection.py).
 - Les photos sont regroupées en planches de 4096 px : avec une photo par immeuble, Godot perdait des bâtiments et tombait à 3 images/s.
-- Aperçu et captures : [`tools/apercu_godot/`](../tools/apercu_godot/).
+- Affichage, jeu et captures : [`jeu/`](../jeu/).
 
 Limites de la version texturée :
 
@@ -141,3 +158,13 @@ Cible : déplacement fluide à 60 FPS à l'échelle d'une ville.
 
 - **Formats recommandés** : glTF 2.0 (`.glb`) ou FBX, selon le moteur et les besoins d'animation/matériaux. Exporter par tuile plutôt qu'en un seul bloc monolithique.
 - **Matériaux et lumière** : recréer les shaders finaux (eau, routes mouillées, éclairage nocturne, matériaux triplanar ou world-aligned) directement dans le moteur, en utilisant les textures exportées comme bases (albedo, roughness, normal).
+
+## Personnages
+
+[`tools/blender/personnages.py`](../tools/blender/personnages.py) assemble corps, peau, coiffure, habits et squelette à partir des données MakeHuman, en **CC0** (aucune obligation, même commerciale). Sortie : `data/personnages/<nom>.glb`.
+
+```
+python tools/blender/personnages.py --telecharger   # première fois, 270 Mo
+```
+
+Une recette de `PERSONNAGES` règle le corps de masculin à féminin sans paliers, le mélange d'origines, la peau, la coiffure et sa teinte, les habits et la taille. Tout habit va sur tout corps : c'est la base du futur éditeur. L'animation est calculée dans `jeu/character.gd`.

@@ -1,0 +1,157 @@
+extends RefCounted
+## Parcours automatique avec les vraies commandes du joueur : suit des rues, tombe à l'eau, s'arrête aux limites.
+
+const STREETS := ["Pont Bonaparte", "Rue Saint Jean", "Rue du Boeuf", "Quai Fulchiron", "Pont Alphonse Juin", "Montée Saint Barthélémy",
+	"Place de Fourvière", "Montée du Chemin Neuf", "Place Bellecour", "Quai Saint Antoine"]
+# Les altitudes des rues (BD TOPO) et du relief (LiDAR) diffèrent jusqu'à 5 m montée du Chemin Neuf
+const HEIGHT_TOLERANCE := 5.0
+const MAX_POINTS_PER_STREET := 12
+
+var main: Node
+var player: Player
+var failures := 0
+
+
+func run(game: Node) -> bool:
+	main = game
+	player = game.player
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	await wait(1.0)
+	check(player.is_on_floor(), "au sol au départ %s" % player.global_position)
+	await screenshot("depart")
+	await show_characters()
+	if main.city.zone.unified_water:
+		for street: String in STREETS:
+			await follow(street)
+		await fall_in_water()
+	else:
+		var names := {}
+		for street: Array in main.city.streets:
+			if street[1].size() > 4 and absf(street[1][0].x) < 400 and absf(street[1][0].z) < 900:
+				names[street[0]] = true
+		for street: String in names.keys().slice(0, 8):
+			await follow(street)
+	await reach_limit()
+	print("ESSAI : %s" % ("réussi" if failures == 0 else "%d échec(s)" % failures))
+	return failures == 0
+
+
+func check(ok: bool, text: String) -> void:
+	print("%s %s" % ["OK   " if ok else "ÉCHEC", text])
+	if not ok:
+		failures += 1
+
+
+func wait(seconds: float) -> void:
+	for i in int(seconds * Engine.physics_ticks_per_second):
+		await main.get_tree().physics_frame
+
+
+func screenshot(label: String) -> void:
+	for i in 3:
+		await main.get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	main.get_viewport().get_texture().get_image().save_png("%s/rendus/jeu_essai_%s.png" % [main.city.data_dir, label])
+
+
+## Chaque personnage vu de face, puis en marche et en course.
+func show_characters() -> void:
+	var names := Character.available(main.city.data_dir)
+	check(names.size() > 0, "%d personnages disponibles" % names.size())
+	var camera := Camera3D.new()
+	camera.fov = 30
+	main.add_child(camera)
+	camera.make_current()
+	for i in names.size():
+		for pose: Array in [["face", 0.0], ["marche", Player.WALK_SPEED], ["course", Player.RUN_SPEED]]:
+			var moving: bool = pose[1] > 0.0
+			if moving:
+				Input.action_press("avancer")
+				if pose[0] == "course":
+					Input.action_press("courir")
+				await wait(0.9)
+			var p := player.global_position
+			var forward := -player.body.global_basis.z
+			var from := forward.cross(Vector3.UP) * -3.8 if moving else forward * 3.8
+			camera.global_position = p + from + Vector3.UP * 1.3
+			camera.look_at(p + Vector3.UP * 0.95)
+			await screenshot("perso_%s_%s" % [main.character, pose[0]])
+			Input.action_release("avancer")
+			Input.action_release("courir")
+			await wait(0.4)
+		player.place(main.ground_below(main.city.zone.start + Vector3.UP * 5), main.city.zone.start_yaw)
+		main.choose_character(1)
+		await wait(0.3)
+	camera.queue_free()
+	player.camera.make_current()
+
+
+## Court tout droit vers le point. Retourne faux s'il n'est pas atteint dans le temps prévu.
+func run_to(target: Vector3) -> bool:
+	var flat := func() -> float: return Vector2(target.x - player.global_position.x, target.z - player.global_position.z).length()
+	var left := int((flat.call() / Player.RUN_SPEED * 1.5 + 1.0) * Engine.physics_ticks_per_second)
+	Input.action_press("avancer")
+	Input.action_press("courir")
+	while flat.call() > 1.5 and left > 0:
+		var d := target - player.global_position
+		player.arm.rotation.y = atan2(-d.x, -d.z)
+		await main.get_tree().physics_frame
+		left -= 1
+	Input.action_release("avancer")
+	Input.action_release("courir")
+	return flat.call() <= 1.5
+
+
+func follow(street: String) -> void:
+	var total := 0
+	var reached := 0
+	var shot := false
+	for item: Array in main.city.streets:
+		if item[0].to_lower().replace("-", " ") != street.to_lower().replace("-", " "):
+			continue
+		var line: PackedVector3Array = item[1]
+		var inside := Array(line).filter(func(p: Vector3) -> bool: return maxf(absf(p.x), absf(p.z)) < main.city.zone.half.x - 5)
+		# Certains tronçons relient une rue basse au pont du dessus par une rampe impossible
+		var steep := range(inside.size() - 1).any(func(i: int) -> bool:
+			return absf(inside[i + 1].y - inside[i].y) > 0.39 * Vector2(inside[i + 1].x - inside[i].x, inside[i + 1].z - inside[i].z).length())
+		if steep or inside.size() < 2 or total >= MAX_POINTS_PER_STREET:
+			continue
+		player.place(main.ground_below(inside[0] + Vector3.UP * 3))
+		await wait(0.3)
+		for p: Vector3 in inside.slice(1):
+			total += 1
+			if await run_to(p) and absf(player.global_position.y - p.y) < HEIGHT_TOLERANCE:
+				reached += 1
+			else:
+				print("       bloqué vers %s, joueur en %s" % [p, player.global_position])
+				player.place(main.ground_below(p + Vector3.UP * 3))
+		if not shot:
+			shot = true
+			await screenshot(street.to_snake_case())
+	if total == 0:
+		print("IGNORÉE %s : absente de la zone ou altitudes de rue incohérentes" % street)
+		return
+	check(reached == total, "%s : %d / %d points atteints" % [street, reached, total])
+
+
+func fall_in_water() -> void:
+	player.place(main.ground_below(main.city.zone.start + Vector3.UP * 5))
+	await wait(1.5)
+	var dry := player.last_dry
+	var fell := [false]
+	player.fell_in_water.connect(func() -> void: fell[0] = true, CONNECT_ONE_SHOT)
+	var middle: Vector3 = main.city.water_meshes[0].global_transform * main.city.water_meshes[0].get_aabb().get_center()
+	for mesh: MeshInstance3D in main.city.water_meshes:
+		# Centre d'un triangle d'eau au hasard, loin des ponts
+		var faces := mesh.mesh.get_faces()
+		middle = mesh.global_transform * faces[faces.size() / 6 * 3]
+	player.global_position = middle + Vector3.UP
+	await wait(3.0)
+	check(fell[0] and player.global_position.distance_to(dry) < 1.0, "chute dans l'eau, retour sur la berge")
+
+
+func reach_limit() -> void:
+	player.place(main.ground_below(Vector3(main.city.zone.half.x - 4, 150, 300)))
+	await wait(0.5)
+	await run_to(Vector3(main.city.zone.half.x + 20, 0, 300))
+	check(player.global_position.x < main.city.zone.half.x and player.global_position.y > -5, "arrêt au bord de la zone")
