@@ -1,0 +1,141 @@
+"""Télécharge bâtiments, rues et cours d'eau (BD TOPO) et MNT (LiDAR HD) de l'IGN et les range en tuiles, sans QGIS.
+
+Produit les mêmes fichiers que tools/qgis/ : tuiles GeoJSON, tuiles MNT .npz, tiles_offsets.json,
+plus rues.geojson et eau.geojson pour toute la zone.
+Lancement : python3 tools/ign/fetch_ign_tiles.py (nécessite numpy). Voir docs/PIPELINE.md.
+"""
+import json
+import math
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+# Emprise en Lambert 93 (xmin, ymin, xmax, ymax), alignée sur la grille : Vieux Lyon et Fourvière
+EXTENT = (841500, 6519000, 842500, 6520000)
+TILE_SIZE = 500
+GRID_ORIGIN = (830000, 6500000)  # identique à tools/qgis/
+PIXEL = 0.5
+MARGIN = 100  # débord du MNT autour de chaque tuile (m)
+
+DATA = Path(__file__).resolve().parents[2] / "data"
+WFS = "https://data.geopf.fr/wfs/ows"
+WMS = "https://data.geopf.fr/wms-r"
+MNT_LAYER = "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"
+ORTHO_LAYER = "HR.ORTHOIMAGERY.ORTHOPHOTOS"
+ORTHO_PIXELS = 4096  # par côté de tuile, soit 12 cm par pixel pour 500 m
+PAGE = 1000
+
+
+def get(url: str, params: dict) -> bytes:
+    with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(params)}", timeout=120) as response:
+        return response.read()
+
+
+def fetch_features(layer: str) -> list[dict]:
+    features = {}
+    start = 0
+    while True:
+        page = json.loads(get(WFS, {
+            "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
+            "TYPENAMES": f"BDTOPO_V3:{layer}", "SRSNAME": "EPSG:2154",
+            "BBOX": ",".join(map(str, EXTENT)) + ",EPSG:2154",
+            "OUTPUTFORMAT": "application/json", "SORTBY": "cleabs",
+            "COUNT": PAGE, "STARTINDEX": start,
+        }))["features"]
+        for feat in page:
+            features[feat["properties"]["cleabs"]] = feat
+        if len(page) < PAGE:
+            return list(features.values())
+        start += PAGE
+
+
+def anchor(feature: dict):
+    """Centre du premier contour : décide de la tuile, le bâtiment restant entier."""
+    geom = feature["geometry"]
+    ring = geom["coordinates"][0][0] if geom["type"] == "MultiPolygon" else geom["coordinates"][0]
+    xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+    return (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+
+
+def fetch_mnt(xmin, ymin, xmax, ymax) -> np.ndarray:
+    width, height = round((xmax - xmin) / PIXEL), round((ymax - ymin) / PIXEL)
+    raw = get(WMS, {
+        "SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": MNT_LAYER,
+        "STYLES": "", "CRS": "EPSG:2154", "BBOX": f"{xmin},{ymin},{xmax},{ymax}",
+        "WIDTH": width, "HEIGHT": height, "FORMAT": "image/x-bil;bits=32",
+    })
+    if len(raw) != width * height * 4:
+        raise RuntimeError(f"Réponse MNT inattendue : {raw[:300]!r}")
+    z = np.frombuffer(raw, "<f4").reshape(height, width).copy()
+    z[(z < -100) | (z > 5000)] = np.nan  # valeurs « sans donnée »
+    return z
+
+
+def fetch_ortho(xmin, ymin, xmax, ymax) -> bytes:
+    """Photo aérienne JPEG couvrant exactement la tuile."""
+    raw = get(WMS, {
+        "SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetMap", "LAYERS": ORTHO_LAYER,
+        "STYLES": "", "CRS": "EPSG:2154", "BBOX": f"{xmin},{ymin},{xmax},{ymax}",
+        "WIDTH": ORTHO_PIXELS, "HEIGHT": ORTHO_PIXELS, "FORMAT": "image/jpeg",
+    })
+    if raw[:2] != b"\xff\xd8":
+        raise RuntimeError(f"Réponse orthophoto inattendue : {raw[:300]!r}")
+    return raw
+
+
+def main():
+    for low, origin in zip(EXTENT, GRID_ORIGIN * 2):
+        if (low - origin) % TILE_SIZE:
+            raise ValueError("EXTENT doit être aligné sur la grille de tuiles.")
+    geojson_dir, mnt_dir = DATA / "tuiles_geojson", DATA / "tuiles_mnt"
+    geojson_dir.mkdir(parents=True, exist_ok=True)
+    mnt_dir.mkdir(parents=True, exist_ok=True)
+    ortho_dir = DATA / "tuiles_ortho"
+    ortho_dir.mkdir(parents=True, exist_ok=True)
+
+    for layer, filename in (("troncon_de_route", "rues"), ("surface_hydrographique", "eau")):
+        features = fetch_features(layer)
+        (DATA / f"{filename}.geojson").write_text(
+            json.dumps({"type": "FeatureCollection", "features": features}, ensure_ascii=False), encoding="utf-8")
+        print(f"{filename} : {len(features)} objets")
+
+    tiles = {}
+    for feat in fetch_features("batiment"):
+        x, y = anchor(feat)
+        key = (math.floor((x - GRID_ORIGIN[0]) / TILE_SIZE), math.floor((y - GRID_ORIGIN[1]) / TILE_SIZE))
+        tiles.setdefault(key, []).append(feat)
+
+    manifest = {}
+    for xmin in range(EXTENT[0], EXTENT[2], TILE_SIZE):
+        for ymin in range(EXTENT[1], EXTENT[3], TILE_SIZE):
+            ix, iy = (xmin - GRID_ORIGIN[0]) // TILE_SIZE, (ymin - GRID_ORIGIN[1]) // TILE_SIZE
+            stem = f"tile_x{ix:02d}_y{iy:02d}"
+            features = tiles.get((ix, iy), [])
+            if features:
+                (geojson_dir / f"{stem}.geojson").write_text(json.dumps({
+                    "type": "FeatureCollection",
+                    "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2154"}},
+                    "features": features,
+                }, ensure_ascii=False), encoding="utf-8")
+
+            x0, y1 = xmin - MARGIN, ymin + TILE_SIZE + MARGIN
+            z = fetch_mnt(x0, ymin - MARGIN, xmin + TILE_SIZE + MARGIN, y1)
+            np.savez_compressed(mnt_dir / f"{stem}_mnt.npz", z=z, x0=x0 + PIXEL / 2, y0=y1 - PIXEL / 2,
+                                dx=PIXEL, dy=-PIXEL)
+            (ortho_dir / f"{stem}.jpg").write_bytes(
+                fetch_ortho(xmin, ymin, xmin + TILE_SIZE, ymin + TILE_SIZE))
+            manifest[f"{stem}.geojson"] = {
+                "offset_x": xmin + TILE_SIZE / 2,
+                "offset_y": ymin + TILE_SIZE / 2,
+                "building_count": len(features),
+                "tile_bounds": {"xmin": xmin, "ymin": ymin, "xmax": xmin + TILE_SIZE, "ymax": ymin + TILE_SIZE},
+            }
+            print(f"[{stem}] {len(features)} bâtiments, sol de {np.nanmin(z):.1f} à {np.nanmax(z):.1f} m, "
+                  f"{np.isnan(z).mean():.1%} sans donnée")
+    (DATA / "tiles_offsets.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
