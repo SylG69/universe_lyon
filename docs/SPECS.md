@@ -112,6 +112,9 @@ Les points cochés sont décidés, les autres restent à trancher plus tard.
   - OpenStreetMap est sous ODbL : attribution et, dans certains cas, partage à l'identique des bases dérivées. Plus contraignant que la Licence Ouverte.
 - [ ] **Zone du prototype** : par quel secteur commencer ?
   - Proposition : environ 1 km² sur Vieux Lyon et Fourvière (forte pente, Saône, ponts, bâti dense), pour tester toute la chaîne avant la ville entière.
+- [x] **Livrées des véhicules** : **noms et livrées fictifs, modèles et textures sous licence libre**, décidé le 16 décembre 2026.
+  - Raison : les marques et logos restent protégés, même sur un modèle 3D libre.
+  - Noms à choisir ; détails dans [VEHICULES.md](VEHICULES.md).
 
 ## 6. Étapes du jeu
 
