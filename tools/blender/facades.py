@@ -36,6 +36,12 @@ PLASTERS = [((0.80, 0.71, 0.56), 5), ((0.83, 0.76, 0.64), 6), ((0.81, 0.77, 0.69
             ((0.78, 0.76, 0.72), 4), ((0.64, 0.46, 0.38), 1)]
 TILES = [((0.61, 0.44, 0.36), 5), ((0.56, 0.41, 0.34), 4), ((0.64, 0.50, 0.42), 4), ((0.50, 0.39, 0.34), 3),
          ((0.57, 0.49, 0.43), 2)]
+# Zones aux teintes propres : (enduits, tuiles). Fleurieux : relevé de docs/FLEURIEUX.md, adouci car lu sur photos saturées
+PALETTES = {
+    "fleurieux": ([((0.80, 0.72, 0.57), 4), ((0.81, 0.69, 0.61), 4), ((0.83, 0.75, 0.69), 3), ((0.85, 0.82, 0.76), 5),
+                   ((0.80, 0.74, 0.64), 3)],
+                  [((0.57, 0.39, 0.32), 5), ((0.60, 0.44, 0.36), 4), ((0.49, 0.41, 0.34), 3)]),
+}
 COVERINGS = {SLATE: (0.36, 0.38, 0.42), ZINC: (0.56, 0.59, 0.62), TERRACE: (0.60, 0.58, 0.55)}
 
 
@@ -55,11 +61,12 @@ def _pick(palette, value: float):
     return palette[-1][0]
 
 
-def style_of(identifier: str) -> Style:
-    """Apparence d'un immeuble : toujours la même pour un même identifiant."""
+def style_of(identifier: str, zone="") -> Style:
+    """Apparence d'un immeuble : toujours la même pour un même identifiant dans une zone."""
+    plasters, tiles = PALETTES.get(zone, (PLASTERS, TILES))
     draw = np.random.default_rng(zlib.crc32(identifier.encode())).random(8)
-    wall = tuple(np.clip(np.array(_pick(PLASTERS, draw[0])) * (0.94 + 0.12 * draw[1]) + (draw[2] - 0.5) * 0.03, 0, 1))
-    tile = tuple(np.clip(np.array(_pick(TILES, draw[3])) * (0.92 + 0.16 * draw[4]), 0, 1))
+    wall = tuple(np.clip(np.array(_pick(plasters, draw[0])) * (0.94 + 0.12 * draw[1]) + (draw[2] - 0.5) * 0.03, 0, 1))
+    tile = tuple(np.clip(np.array(_pick(tiles, draw[3])) * (0.92 + 0.16 * draw[4]), 0, 1))
     return Style(wall, tile, CANAL if draw[5] < 0.65 else PLATE, SLATE if draw[6] < 0.55 else ZINC)
 
 

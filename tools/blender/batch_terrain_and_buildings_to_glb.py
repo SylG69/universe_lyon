@@ -94,7 +94,7 @@ def create_buildings(filename: str, info: dict, tile_name: str, elevation, colle
         if not data["features"]:
             return None
     return buildings.create_buildings_object(
-        data, f"{tile_name}_Buildings", collection, offset_x, offset_y, sample_ground, Z_OFFSET
+        data, f"{tile_name}_Buildings", collection, offset_x, offset_y, sample_ground, Z_OFFSET, ZONE["data"].name
     )
 
 

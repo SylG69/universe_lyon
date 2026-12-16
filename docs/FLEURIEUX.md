@@ -4,7 +4,7 @@ Complète [PIPELINE.md](PIPELINE.md) et [FERROVIAIRE.md](FERROVIAIRE.md). Zone `
 
 ```bash
 python tools/ign/fetch_ign_tiles.py --zone fleurieux --manquantes     # 525 s mesurées, 8 tuiles
-python tools/blender/batch_textured_to_glb.py --zone fleurieux --manquantes   # 112 s, 8 tuiles
+python tools/blender/batch_textured_to_glb.py --zone fleurieux   # 112 s, 8 tuiles
 ```
 
 Le serveur de l'IGN est lent (30 s à 2,5 min par tuile pour la photo aérienne) : la commande se relance telle quelle.
@@ -74,6 +74,8 @@ PALETTE_FLEURIEUX = {
 }
 ```
 
+Ces teintes, adoucies, colorent les murs et les toits des maisons ordinaires (`PALETTES` dans [`facades.py`](../tools/blender/facades.py)). Volets et portes gardent les teintes communes à tout le jeu.
+
 - **Murs** : enduits à la chaux ocre jaune ou saumon sur les maisons anciennes, blanc cassé sur l'église et le pigeonnier ; pierre jaune dorée (nature exacte non précisée par les sources) pour les encadrements, chaînes d'angle et portails ; moellons bruns apparents pour les murs de clôture et les dépendances.
 - **Toits** : tuiles canal ou romanes rouge-brun à pente douce, patinées par la mousse ; ardoise sombre réservée aux tourelles, clochers et pigeonniers.
 - **Volets** : rouge brique, bleu vif (mairie), blanc.
@@ -110,12 +112,10 @@ En résumé : l'implantation (position, orientation, emprise, hauteur de la poin
 - `docs/PIPELINE.md` : section « Repères modélisés » (`reperes.py`, objet `_Reperes`, filtre `without_replaced` du batch texturé) ; durées de Fleurieux ci-dessus.
 - `docs/SPECS.md`, section 5 : aucune donnée OpenStreetMap n'a été utilisée pour Fleurieux. Ajouter une ligne sur la licence des photos du village (non libres : consultation seulement).
 - Tableau de suivi des modèles et textures externes (à créer) : aucun modèle ni texture externe pour l'instant.
-- Module des façades et des toits de `feature/rendu-corrections` : y charger `PALETTE_FLEURIEUX` pour les bâtiments ordinaires de Fleurieux (non fait ici).
 
 ## Suite proposée
 
-1. Brancher `PALETTE_FLEURIEUX` sur le module des façades dès qu'il est fusionné.
-2. Modéliser la mairie (façade symétrique, horloge) puis le château Bel-Air (tourelles), dans `reperes.py`.
-3. Agrandir la zone vers l'ouest (école et château du Chêne) et vers les hameaux de Lévy et du Morillon pour y poser lavoir, fours et croix.
-4. Bâtiment de la halte, avec [FERROVIAIRE.md](FERROVIAIRE.md).
+1. Modéliser la mairie (façade symétrique, horloge) puis le château Bel-Air (tourelles), dans `reperes.py`.
+2. Agrandir la zone vers l'ouest (école et château du Chêne) et vers les hameaux de Lévy et du Morillon pour y poser lavoir, fours et croix.
+3. Bâtiment de la halte, avec [FERROVIAIRE.md](FERROVIAIRE.md).
 5. Quelques détails de façade de l'église (oculus, vitraux) sans texture externe.
