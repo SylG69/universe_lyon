@@ -1,6 +1,6 @@
 shader_type spatial;
-render_mode cull_disabled;
 // Façades calculées : enduit, soubassement, fenêtres, volets et rez-de-chaussée, sans image.
+// Faces arrière masquées : l'envers d'un mur mitoyen traverserait celui du voisin, presque au même plan.
 // Mesures fournies par tools/blender/facades.py (UV en mètres, UV2 : travée et égout, COLOR : teinte).
 
 uniform sampler2D grain : filter_linear_mipmap, repeat_enable;
