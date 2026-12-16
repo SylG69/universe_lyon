@@ -1,0 +1,59 @@
+name: Build et publication des tuiles
+
+# Uniquement quand une pull request est fusionnée dans main (ni push direct, ni PR fermée sans fusion).
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write # création de la release
+
+concurrency:
+  group: build-tuiles
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Installer Blender (module Python)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxrender1 libxi6 libxkbcommon0 libxxf86vm1 libxfixes3 libgl1 libegl1 libsm6
+          pip install -r requirements.txt
+
+      - name: Tests
+        run: python tests/test_pipeline.py
+
+      - name: Télécharger les données IGN
+        run: python tools/ign/fetch_ign_tiles.py
+
+      - name: Générer les tuiles
+        run: python tools/blender/batch_terrain_and_buildings_to_glb.py
+
+      - name: Préparer l'archive
+        run: |
+          cp data/tiles_offsets.json data/export_glb/
+          cd data/export_glb && zip -r "$GITHUB_WORKSPACE/tuiles-lyon.zip" .
+
+      - name: Publier la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" tuiles-lyon.zip \
+            --target "$SHA" \
+            --title "Tuiles, build $GITHUB_RUN_NUMBER" \
+            --notes "Tuiles 3D générées depuis la pull request #${{ github.event.pull_request.number }}. Données : IGN, BD TOPO et LiDAR HD (Licence Ouverte 2.0)."
