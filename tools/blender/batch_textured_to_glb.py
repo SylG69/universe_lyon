@@ -24,6 +24,7 @@ import batch_terrain_and_buildings_to_glb as base  # noqa: E402
 import citygml  # noqa: E402
 import glb  # noqa: E402
 import import_buildings_geojson as buildings  # noqa: E402
+import reperes  # noqa: E402
 import roads  # noqa: E402
 import terrain  # noqa: E402
 
@@ -310,7 +311,8 @@ def run_batch():
                     offset[0], offset[1], base.Z_OFFSET, collection)
                 if info["building_count"]:
                     result.append(base.create_buildings(
-                        filename, info, tile_name, elevation_of(filename), collection))
+                        filename, info, tile_name, elevation_of(filename), collection, reperes.without_replaced))
+                result.append(reperes.create(tile_name, b, offset, elevation_of(filename).sample, collection))
             elif info["building_count"]:
                 result.append(base.create_buildings(
                     filename, info, f"{tile_name}_Complement", elevation_of(filename), collection,
