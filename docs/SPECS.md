@@ -112,6 +112,9 @@ Les points cochés sont décidés, les autres restent à trancher plus tard.
   - OpenStreetMap est sous ODbL : attribution et, dans certains cas, partage à l'identique des bases dérivées. Plus contraignant que la Licence Ouverte.
 - [ ] **Zone du prototype** : par quel secteur commencer ?
   - Proposition : environ 1 km² sur Vieux Lyon et Fourvière (forte pente, Saône, ponts, bâti dense), pour tester toute la chaîne avant la ville entière.
+- [x] **Livrées des véhicules** : **noms et livrées fictifs, modèles et textures sous licence libre**, décidé le 16 décembre 2026.
+  - Raison : les marques et logos restent protégés, même sur un modèle 3D libre.
+  - Noms à choisir ; détails dans [VEHICULES.md](VEHICULES.md).
 
 ## 6. Étapes du jeu
 
@@ -120,6 +123,8 @@ Les points cochés sont décidés, les autres restent à trancher plus tard.
    - Les gares, stations de métro et arrêts de tramway doivent être fonctionnels (y entrer, attendre, monter, descendre).
    - Bus : plus tard.
    - Commencé : train entre Saint-Paul et Fleurieux, gares intermédiaires comprises ([FERROVIAIRE.md](FERROVIAIRE.md)).
+   - Commencé : métro A, C, D et funiculaires, 13 stations accessibles à pied ([TRANSPORTS.md](TRANSPORTS.md#métro-et-funiculaires-dans-le-jeu)).
+   - À faire : le tramway. Aucun arrêt n'est dans la zone construite ; T1 passe 200 m à l'est (Liberté, Guillotière) : il faut d'abord de nouvelles tuiles rive gauche.
 3. [ ] **Quêtes** : missions, PNJ, police, pompiers.
 4. [ ] **Éditeur de personnage** : genre (homme, femme et autres genres, de façon inclusive), habits, coupe de cheveux, etc.
 

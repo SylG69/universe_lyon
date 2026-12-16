@@ -1,0 +1,77 @@
+name: Paquet du jeu
+
+# Uniquement quand une pull request est fusionnée dans main (ni push direct, ni PR fermée sans fusion).
+# Les données viennent de la release « donnees-jeu », à publier une fois : voir docs/PAQUET.md.
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write # création de la release
+
+concurrency:
+  group: paquet-jeu
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: "4.8"
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  paquet:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.merge_commit_sha }}
+
+      - name: Télécharger les données du jeu
+        run: |
+          if ! gh release download donnees-jeu --pattern donnees-jeu.zip; then
+            echo "::error::Release « donnees-jeu » absente : la publier d'abord, voir docs/PAQUET.md."
+            exit 1
+          fi
+          unzip -q donnees-jeu.zip -d data
+          rm donnees-jeu.zip
+
+      - uses: actions/cache@v6
+        id: godot
+        with:
+          path: |
+            ~/godot
+            ~/.local/share/godot/export_templates
+          key: godot-${{ env.GODOT_VERSION }}-export
+
+      - name: Installer Godot et ses modèles d'export
+        if: steps.godot.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/godotengine/godot/releases/download/$GODOT_VERSION-stable"
+          binary="Godot_v$GODOT_VERSION-stable_linux.x86_64"
+          templates="Godot_v$GODOT_VERSION-stable_export_templates.tpz"
+          mkdir -p ~/godot "$HOME/.local/share/godot/export_templates/$GODOT_VERSION.stable" "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fsSLO --retry 3 "$base/$binary.zip"
+          curl -fsSLO --retry 3 "$base/$templates"
+          curl -fsSLO --retry 3 "$base/SHA512-SUMS.txt"
+          sha512sum --check --ignore-missing --strict SHA512-SUMS.txt
+          unzip -q "$binary.zip" && mv "$binary" ~/godot/godot
+          unzip -qj "$templates" 'templates/windows_release_x86_64*' 'templates/linux_release.x86_64' \
+            -d "$HOME/.local/share/godot/export_templates/$GODOT_VERSION.stable"
+          cd / && rm -r "$RUNNER_TEMP/godot"
+
+      - name: Fabriquer les paquets
+        run: |
+          python3 tools/paquet/paquet.py jeu --systeme windows --godot ~/godot/godot
+          python3 tools/paquet/paquet.py jeu --systeme linux --godot ~/godot/godot
+
+      - name: Publier la release
+        env:
+          SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          gh release create "jeu-$GITHUB_RUN_NUMBER" dist/universe-lyon-windows.zip dist/universe-lyon-linux.zip \
+            --target "$SHA" --latest \
+            --title "Universe Lyon, version $GITHUB_RUN_NUMBER" \
+            --notes "Télécharger le fichier de son système, tout décompresser, puis lire LISEZMOI.txt. Données : IGN, Métropole de Lyon et SYTRAL Mobilités (Licence Ouverte), SNCF (ODbL). Détails dans CREDITS.txt."

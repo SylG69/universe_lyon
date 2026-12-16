@@ -23,6 +23,13 @@ class Elevation:
             self.x0, self.y0 = float(data["x0"]), float(data["y0"])
             self.dx, self.dy = float(data["dx"]), float(data["dy"])
 
+    @classmethod
+    def from_grid(cls, z, x0: float, y0: float, dx: float, dy: float):
+        """Relief déjà en mémoire ; (x0, y0) est le centre de la première case."""
+        result = cls.__new__(cls)
+        result.z, result.x0, result.y0, result.dx, result.dy = z, x0, y0, dx, dy
+        return result
+
     def sample(self, x, y):
         """Altitude aux points donnés (tableaux) ; NaN hors du MNT."""
         col = (np.asarray(x, dtype=np.float64) - self.x0) / self.dx

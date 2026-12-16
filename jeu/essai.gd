@@ -23,6 +23,9 @@ func run(game: Node) -> bool:
 	if "--train" in OS.get_cmdline_user_args():
 		await take_train()
 		return report()
+	if "--metro" in OS.get_cmdline_user_args():
+		await take_metro()
+		return report()
 	await screenshot("depart")
 	await show_characters()
 	if main.zone_name == "lyon":
@@ -39,6 +42,7 @@ func run(game: Node) -> bool:
 	await reach_limit()
 	await cross_city()
 	await take_train()
+	await take_metro()
 	return report()
 
 
@@ -104,19 +108,19 @@ func show_characters() -> void:
 
 
 ## Court tout droit vers le point. Retourne faux s'il n'est pas atteint dans le temps prévu.
-func run_to(target: Vector3) -> bool:
+func run_to(target: Vector3, tolerance := 1.5) -> bool:
 	var flat := func() -> float: return Vector2(target.x - player.global_position.x, target.z - player.global_position.z).length()
 	var left := int((flat.call() / Player.RUN_SPEED * 1.5 + 1.0) * Engine.physics_ticks_per_second)
 	Input.action_press("avancer")
 	Input.action_press("courir")
-	while flat.call() > 1.5 and left > 0:
+	while flat.call() > tolerance and left > 0:
 		var d := target - player.global_position
 		player.arm.rotation.y = atan2(-d.x, -d.z)
 		await main.get_tree().physics_frame
 		left -= 1
 	Input.action_release("avancer")
 	Input.action_release("courir")
-	return flat.call() <= 1.5
+	return flat.call() <= tolerance
 
 
 func follow(street: String) -> void:
@@ -325,3 +329,208 @@ func check_trains(railway: Railway) -> void:
 						clashes["%s et %s" % [places[j][0].number, places[i][0].number]] = "%s, s = %.0f" % [Timetable.clock(time), places[i][1]]
 	check(fastest <= Timetable.TOP_SPEED + 0.1, "vitesse maximale %.0f km/h" % (fastest * 3.6))
 	check(clashes.is_empty(), "aucun train n'en touche un autre (%d cas) %s" % [clashes.size(), str(clashes).left(600)])
+
+
+# ---------------------------------------------------------------- Métro
+
+func take_metro() -> void:
+	var metro: Metro = main.metro
+	if metro.lines.is_empty():
+		check(false, "métro préparé")
+		return
+	for line in metro.lines:
+		check_metro(line)
+	var seen := {}
+	for kiosk: Dictionary in metro.kiosks:
+		if "--rames" in OS.get_cmdline_user_args() and not kiosk.line.is_central(kiosk.station):
+			continue  # essai court : seulement les stations à quai central
+		if "--acces" in OS.get_cmdline_user_args() or "%s (%s)" % [kiosk.line.stations[kiosk.station].nom, kiosk.line.line_name] not in seen:
+			await visit(metro, kiosk, seen)
+	if "--acces" in OS.get_cmdline_user_args():
+		return
+	await ride_metro(metro, "D", "Gare de Vaise", "Bellecour", 0)
+	await ride_metro(metro, "D", "Bellecour", "Vieux Lyon", 1)
+	await ride_metro(metro, "D", "Valmy", "Gare de Vaise", 1)
+	await ride_metro(metro, "C", "Hénon", "Hôtel de Ville", 1)
+	await ride_metro(metro, "A", "Bellecour", "Hôtel de Ville", 0)
+	await ride_metro(metro, "F2", "Vieux Lyon", "Fourvière", -1)
+	await ride_metro(metro, "F1", "Saint-Just", "Vieux Lyon", -1)
+	await stay_on_funicular(metro)
+	await overrun(metro)
+
+
+## Entre par un accès ; la première fois, marche jusqu'aux deux quais ; puis ressort par le même accès.
+func visit(metro: Metro, kiosk: Dictionary, seen: Dictionary) -> void:
+	var line: MetroLine = kiosk.line
+	var name_: String = "%s (%s)" % [line.stations[kiosk.station].nom, line.line_name]
+	var front := metro.front_of(kiosk)
+	await teleport(front + Vector3.UP * 2)
+	await wait(0.5)
+	var gap: float = player.global_position.y - kiosk.place.y
+	check(action() == "entrer" and player.is_on_floor() and absf(gap) < 1.0, "accès %s en %s, écart de hauteur %.2f m" % [name_, front, gap])
+	# La sortie doit donner sur un espace ouvert, pas au milieu d'un bâtiment
+	var box := PhysicsShapeQueryParameters3D.new()
+	box.shape = BoxShape3D.new()
+	box.shape.size = Vector3(2.2, 1.4, 2.2)
+	box.transform = Transform3D(Basis.looking_at(kiosk.out), kiosk.place + Vector3.UP * 1.9)
+	var walls := player.get_world_3d().direct_space_state.intersect_shape(box).filter(func(hit: Dictionary) -> bool: return main.city.is_ancestor_of(hit.collider))
+	check(walls.is_empty(), "       accès hors des murs, position %s" % [str([kiosk.place.x + City.ORIGIN.x, City.ORIGIN.y - kiosk.place.z])])
+	var sight := PhysicsRayQueryParameters3D.create(front + Vector3.UP * 1.4, kiosk.place + Vector3.UP * 1.4)
+	var seen_first := player.get_world_3d().direct_space_state.intersect_ray(sight)
+	check(seen_first.is_empty() or not main.city.is_ancestor_of(seen_first.collider), "       porte visible de devant")
+	var free := 0
+	for k in 16:
+		var ray := PhysicsRayQueryParameters3D.create(front + Vector3.UP * 1.5, front + Vector3.UP * 1.5 + Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 16) * 12)
+		free += 1 if player.get_world_3d().direct_space_state.intersect_ray(ray).is_empty() else 0
+	check(free >= 3, "       dégagement devant l'accès : %d directions sur 16" % free)
+	if "--acces" in OS.get_cmdline_user_args():  # contrôle rapide : sans marcher dans les stations
+		seen[name_] = true
+	if name_ not in seen:
+		player.arm.rotation.y = atan2(kiosk.out.x, kiosk.out.z)
+		await screenshot("acces_%s" % name_.to_snake_case().validate_filename())
+	await press(KEY_E)
+	await wait(0.4)
+	check(metro.underground and metro.here() == [line, kiosk.station] and player.is_on_floor(), "       descente")
+	if name_ not in seen:
+		seen[name_] = true
+		var stair := 0.0 if line.is_central(kiosk.station) else 6.3
+		for way in 2:
+			var side := 1.0 if way == 0 else -1.0
+			var quay := line.stand(kiosk.station, way)
+			for p: Vector2 in [Vector2(2, 0), Vector2(4, side * stair), Vector2(16, side * stair), Vector2(17, quay), Vector2(2, quay)]:
+				if not await run_to(line.spot(kiosk.station, p.x, p.y, 0), 0.5):
+					check(false, "       bloqué vers %s en %s, vitesse %s, commande %s, à bord %s, vol %s, sol %s" % [p, line.local(kiosk.station, player.global_position),
+						player.velocity, Input.get_vector("gauche", "droite", "avancer", "reculer"), player.vehicle, player.flying, player.is_on_floor()])
+			await wait(0.3)
+			if way == 0 and line.is_central(kiosk.station):
+				player.arm.rotation.y = atan2(-line.right(line.stations[kiosk.station].s).z, line.right(line.stations[kiosk.station].s).x) + 0.3
+				await screenshot("quai_central_%s" % name_.to_snake_case().validate_filename())
+			check(player.is_on_floor() and absf(line.local(kiosk.station, player.global_position).z - MetroLine.PLATFORM) < 0.15,
+				"       quai atteint à pied : « %s »" % main.offer.get("text", ""))
+			for p: Vector2 in [Vector2(17, quay), Vector2(16.5, side * stair), Vector2(4.5, side * stair), Vector2(3, 0)]:
+				await run_to(line.spot(kiosk.station, p.x, p.y, 0), 0.5)
+	for door: Dictionary in metro.doors:
+		if is_same(door.get("kiosk"), kiosk):
+			if not await run_to(door.place):
+				print("       bloqué en %s" % line.local(kiosk.station, player.global_position))
+	await wait(0.2)
+	if action() != "porte":
+		print("       joueur en %s" % line.local(kiosk.station, player.global_position))
+	check(action() == "porte", "       porte de sortie : « %s »" % main.offer.get("text", ""))
+	await press(KEY_E)
+	await wait_until(func() -> bool: return main.playing and not metro.underground, 30.0)
+	await wait(0.5)
+	check(not metro.underground and player.global_position.distance_to(front) < 2.0, "       remontée")
+	if metro.underground:
+		metro.surface(kiosk, front)
+
+
+func metro_at(metro: Metro, line_name: String, station_name: String) -> Dictionary:
+	for kiosk: Dictionary in metro.kiosks:
+		if kiosk.line.line_name == line_name and kiosk.line.stations[kiosk.station].nom == station_name:
+			return kiosk
+	return {}
+
+
+## Se rend sur un quai et monte dans la première rame. way : -1 pour le quai où l'attente est la plus courte.
+func catch_metro(metro: Metro, line_name: String, station_name: String, way: int) -> bool:
+	var kiosk := metro_at(metro, line_name, station_name)
+	var line: MetroLine = kiosk.line
+	var station: int = kiosk.station
+	if not metro.underground:
+		metro.enter(kiosk)
+	if way < 0:
+		var waits := [0, 1].map(func(w: int) -> float: return line.next_departures(station, w, main.railway.time)[0][0])
+		way = 0 if waits[0] <= waits[1] else 1
+	player.place(line.spot(station, 0.0, line.stand(station, way), MetroLine.PLATFORM + 0.1))
+	await wait(0.3)
+	if action() == "attendre":
+		await press(KEY_N)
+	var ready := func() -> bool:
+		for entry: Dictionary in metro.trains.values():
+			if entry.line == line and entry.stop >= 0 and int(metro.mission(entry).voie) == way:
+				var door: float = entry.train.door_positions()[2]
+				player.global_position = entry.train.place_inside(door, metro.platform_side(entry) * 2.3).origin
+		return action() == "monter"
+	check(await wait_until(ready, 60.0), "%s à %s : rame à quai" % [line_name, station_name])
+	if "--rames" in OS.get_cmdline_user_args():
+		player.arm.rotation.y += PI / 3
+		await screenshot("quai_%s_%d" % [line_name, way])
+	await press(KEY_E)
+	check(not metro.boarded.is_empty() and player.vehicle, "       montée à bord")
+	return not metro.boarded.is_empty()
+
+
+func ride_metro(metro: Metro, line_name: String, from: String, to: String, way: int) -> void:
+	if not await catch_metro(metro, line_name, from, way):
+		return
+	await wait(8.0)
+	await screenshot("metro_%s" % line_name)
+	var line: MetroLine = metro.boarded.line
+	for i in 12:
+		if not await wait_until(func() -> bool: return action() in ["suivante", "descendre"], 60.0):
+			break
+		if action() == "descendre" and line.stations[int(metro.mission(metro.boarded).arrets[metro.boarded.stop][0])].nom == to:
+			break
+		await press(KEY_N)
+		await wait_until(func() -> bool: return action() == "descendre", 40.0)
+	await press(KEY_E)
+	await wait(0.8)
+	var at := metro.here()
+	check(metro.boarded.is_empty() and at.size() == 2 and at[0] == line and line.stations[at[1]].nom == to and player.is_on_floor(),
+		"%s de %s à %s : arrivé à « %s »" % [line_name, from, to, metro.place_name()])
+
+
+## À bord d'un funiculaire arrivé au terminus, on repart avec lui sans descendre.
+func stay_on_funicular(metro: Metro) -> void:
+	if not await catch_metro(metro, "F2", "Vieux Lyon", -1):
+		return
+	var direction: int = int(metro.mission(metro.boarded).sens)
+	for i in 2:
+		await press(KEY_N)
+		await wait_until(func() -> bool: return action() == "descendre", 60.0)
+		await wait(1.0)
+	check(not metro.boarded.is_empty() and int(metro.mission(metro.boarded).sens) == direction, "funiculaire : aller et retour sans descendre")
+	await press(KEY_E)
+	await wait(0.5)
+
+
+## Sans descendre au dernier arrêt construit, on est déposé sur le quai.
+func overrun(metro: Metro) -> void:
+	if not await catch_metro(metro, "A", "Cordeliers", 0):
+		return
+	await press(KEY_N)
+	check(await wait_until(func() -> bool: return metro.boarded.is_empty(), 90.0), "fin de la ligne construite : déposé à « %s »" % metro.place_name())
+	await wait(0.5)
+	check(player.is_on_floor() and not player.vehicle, "       debout sur le quai")
+	var at := metro.here()
+	player.place(at[0].spot(at[1], -3, 0, 1.5))
+	await wait(1.0)
+	check(at[0].local(at[1], player.global_position).z > 0.8 and player.is_on_floor(), "chute sur les voies : retour sur le quai")
+	main.go_to_start()
+	await wait_until(func() -> bool: return main.playing and not metro.underground, 60.0)
+	await wait(1.0)
+	check(not metro.underground and main.city.visible and player.is_on_floor(), "retour au départ du jeu depuis le métro")
+
+
+## Deux rames ne se touchent jamais et ne dépassent pas la vitesse de la ligne, sur toute la journée.
+func check_metro(line: MetroLine) -> void:
+	var fastest := 0.0
+	var clashes := 0
+	var before := {}
+	for tick in 17280:
+		var time := tick * 5.0
+		var now := {}
+		for run in line.active(time):
+			var place := line.locate(run, time)
+			if place:
+				now[run] = place.s
+				if run in before:
+					fastest = maxf(fastest, absf(place.s - before[run]) / 5.0)
+		var runs := now.keys()
+		for i in runs.size():
+			for j in i:
+				if line.info.missions[runs[i].x].voie == line.info.missions[runs[j].x].voie and absf(now[runs[i]] - now[runs[j]]) < 2 * line.half - 4:
+					clashes += 1
+		before = now
+	check(fastest <= line.info.vitesse + 0.5 and clashes == 0, "ligne %s : %.0f km/h au plus, %d rames trop proches" % [line.line_name, fastest * 3.6, clashes])

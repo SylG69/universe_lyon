@@ -5,10 +5,10 @@ extends Node3D
 const HORIZON := Color(0.72, 0.80, 0.88)
 
 var environment := Environment.new()
+var sun := DirectionalLight3D.new()
 
 
 func _ready() -> void:
-	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-38, 40, 0)
 	sun.light_color = Color(1, 0.94, 0.85)
 	sun.light_angular_distance = 0.5
@@ -39,3 +39,14 @@ func _ready() -> void:
 	var world := WorldEnvironment.new()
 	world.environment = environment
 	add_child(world)
+
+
+## Sous terre : ni soleil, ni ciel, ni brume, seulement les lampes et une faible lumière uniforme.
+func set_underground(under: bool) -> void:
+	sun.visible = not under
+	environment.background_mode = Environment.BG_COLOR if under else Environment.BG_SKY
+	environment.background_color = Color.BLACK
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR if under else Environment.AMBIENT_SOURCE_SKY
+	environment.ambient_light_energy = 0.45 if under else 0.6
+	environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED if under else Environment.REFLECTION_SOURCE_BG
+	environment.fog_enabled = not under

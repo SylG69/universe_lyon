@@ -54,6 +54,6 @@ jobs:
           SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           gh release create "build-$GITHUB_RUN_NUMBER" tuiles-lyon.zip \
-            --target "$SHA" \
+            --target "$SHA" --latest=false \
             --title "Tuiles, build $GITHUB_RUN_NUMBER" \
             --notes "Tuiles 3D générées depuis la pull request #${{ github.event.pull_request.number }}. Données : IGN, BD TOPO et LiDAR HD (Licence Ouverte 2.0)."

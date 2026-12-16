@@ -16,13 +16,17 @@ const STARTS := {
 	"lyon": {"start": Vector3(152, 10, 90), "start_yaw": 0.7},  # pont Bonaparte, face à la cathédrale
 	"fleurieux": {"start": Vector3(-13785, 210, -8100), "start_yaw": 0.0},  # près de la mairie
 }
+# Matériaux de tools/blender dessinés par un shader
+const CALCULATED := {"Mat_Facade": "facade", "Mat_Toiture": "toiture", "Mat_Building_Wall": "wall"}
 const STREET_MAX_DISTANCE := 30.0
 const FINE_PHOTOS := 170  # planches de 11 Mo en pleine finesse au plus, soit 1,9 Go de mémoire vidéo
 const UPDATE_INTERVAL := 0.25
 const BRIDGE_JOIN_RADIUS := 12.0  # collisions nécessaires pour mesurer le creux en bout de pont
 const BRIDGE_SIDEWALKS := 5.0  # trottoirs, ajoutés à la largeur de chaussée des ponts
 
-var data_dir := ProjectSettings.globalize_path("res://").path_join("../data").simplify_path()
+# Jeu exporté : données à côté de l'exécutable ; sinon, dossier data/ du dépôt
+var data_dir := OS.get_executable_path().get_base_dir().path_join("data") if OS.has_feature("template") \
+	else ProjectSettings.globalize_path("res://").path_join("../data").simplify_path()
 var zone: Dictionary = STARTS.lyon
 var tiles: Array[CityTile] = []
 var streamer := Streamer.new()
@@ -30,6 +34,7 @@ var grid := {}  # case de 500 m: CityTile
 var limits := Rect2()  # rectangle contenant toutes les tuiles ; voir covers pour les trous
 var since_update := 0.0
 var streets: Array = []  # [nom, PackedVector3Array]
+var calculated := {}  # nom du matériau: ShaderMaterial
 var streets_by_cell := {}  # case de 500 m: rues à portée
 var bridges: Array = []  # [PackedVector3Array, largeur]
 var bridge_ends: Array = []  # [extrémité, direction vers la rive, largeur], à raccorder
@@ -61,7 +66,7 @@ func find_tiles() -> Dictionary:
 		var manifest: Variant = read_json(data_dir + source.data + "/tiles_offsets.json")
 		for filename: String in manifest if manifest else {}:
 			var path := "%s/export_texture/%s.glb" % [data_dir + source.data, filename.get_basename().to_upper().replace("TILE", "Tile")]
-			if FileAccess.file_exists(path):
+			if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(TileCache.shipped(data_dir, path)):
 				found[path] = manifest[filename].merged(source)
 	return found
 
@@ -77,6 +82,7 @@ func add_tile(path: String, info: Dictionary) -> CityTile:
 	tile.summary = TileCache.read(tile.cache)
 	tile.streamer = streamer
 	tile.terrain_material = terrain_material
+	tile.calculated_material = calculated_material
 	tile.position = to_local_position(info.offset_x, info.offset_y, info.z_offset)
 	grid[cell_at(tile.position)] = tile
 	tiles.append(tile)
@@ -140,6 +146,18 @@ func terrain_material() -> ShaderMaterial:
 	material.shader = load("res://terrain.gdshader")
 	material.set_shader_parameter("grain", grain)
 	return material
+
+
+## Matériau sans image, commun à toutes les tuiles ; null pour les autres noms.
+func calculated_material(material_name: String) -> ShaderMaterial:
+	if material_name not in CALCULATED:
+		return null
+	if material_name not in calculated:
+		var material := ShaderMaterial.new()
+		material.shader = load("res://%s.gdshader" % CALCULATED[material_name])
+		material.set_shader_parameter("grain", grain)
+		calculated[material_name] = material
+	return calculated[material_name]
 
 
 func make_grain() -> NoiseTexture2D:

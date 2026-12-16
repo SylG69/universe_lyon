@@ -6,11 +6,16 @@ import json
 import math
 import os
 import re
+import sys
 
 import bpy
 import bmesh
+import numpy as np
 from mathutils import Vector
 from mathutils.geometry import tessellate_polygon
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import facades  # noqa: E402
 
 # ==============================================================================
 # CONFIGURATION DE LA TUILE / DU QUARTIER
@@ -46,9 +51,8 @@ SNAP_TO_TERRAIN_OBJECT = None  # Ex. "Terrain" ou None
 FOUNDATION_DEPTH = 0.5  # enfoncement des murs sous le sol, pour masquer les jours entre deux points
 MIN_WALL_HEIGHT = 2.0  # hauteur minimale du toit au-dessus du point de sol le plus haut
 
-# Échelle UV en mètres par répétition de texture (ex. 5.0 => 1 tuile UV tous les 5 mètres)
-UV_SCALE_WALL = 5.0
-UV_SCALE_ROOF = 6.0
+BLIND_USES = {"Agricole", "Industriel"}  # usages BD TOPO sans fenêtres d'habitation
+TILED_HEIGHT = 16.0  # m : ces toits sont plats faute de données ; en tuiles jusqu'à cette hauteur, terrasse au-delà
 
 
 def get_or_create_collection(name: str):
@@ -68,26 +72,6 @@ def remove_previous_object(name: str):
     bpy.data.objects.remove(obj, do_unlink=True)
     if mesh and mesh.users == 0:
         bpy.data.meshes.remove(mesh)
-
-
-def get_or_create_materials():
-    mat_wall = bpy.data.materials.get("Mat_Building_Wall")
-    if mat_wall is None:
-        mat_wall = bpy.data.materials.new(name="Mat_Building_Wall")
-        mat_wall.use_nodes = True
-        bsdf = mat_wall.node_tree.nodes.get("Principled BSDF")
-        if bsdf:
-            bsdf.inputs["Base Color"].default_value = (0.72, 0.64, 0.50, 1.0)
-
-    mat_roof = bpy.data.materials.get("Mat_Building_Roof")
-    if mat_roof is None:
-        mat_roof = bpy.data.materials.new(name="Mat_Building_Roof")
-        mat_roof.use_nodes = True
-        bsdf = mat_roof.node_tree.nodes.get("Principled BSDF")
-        if bsdf:
-            bsdf.inputs["Base Color"].default_value = (0.35, 0.22, 0.18, 1.0)
-
-    return mat_wall, mat_roof
 
 
 def get_terrain_object():
@@ -194,14 +178,22 @@ def signed_area_2d(pts):
     return 0.5 * area
 
 
-def add_building(bm, uv_layer, rings, height: float, sample_ground, roof_z=None) -> tuple[int, bool]:
+def add_building(bm, layers, rings, height: float, sample_ground, roof_z=None, style=None,
+                 blind=False) -> tuple[int, bool]:
     """
     Ajoute un bâtiment ; rings[0] est anti-horaire, les trous sont horaires.
     Ainsi les normales des murs sortent toujours du volume, cours comprises.
+    layers : couches « UVMap », « Grille » et « Color » décrites dans facades.py.
     roof_z, s'il est connu, fixe le toit ; sinon il est à height au-dessus du sol le plus bas.
     Retourne (nombre de points hors terrain, True si le toit est complet).
     """
     misses = 0
+    style = style or facades.style_of("")
+
+    def dress(face, uv, grid, color):
+        for loop, point in zip(face.loops, uv):
+            loop[layers[0]].uv, loop[layers[1]].uv, loop[layers[2]] = point, grid, (*color, 1.0)
+
     if sample_ground is None:
         base_z = [[BASE_Z] * len(ring) for ring in rings]
         z_top = BASE_Z + height
@@ -221,20 +213,21 @@ def add_building(bm, uv_layer, rings, height: float, sample_ground, roof_z=None)
         top = [bm.verts.new((x, y, z_top)) for x, y in ring]
         top_verts.extend(top)
 
-        # Murs : u suit la longueur réelle du contour, quelle que soit l'orientation de la façade
-        dist = 0.0
         for i in range(len(ring)):
             j = (i + 1) % len(ring)
-            end = dist + math.dist(ring[i], ring[j])
             face = bm.faces.new((bottom[i], bottom[j], top[j], top[i]))
             face.material_index = 0
-            for loop, u in zip(face.loops, (dist, end, end, dist)):
-                loop[uv_layer].uv = (u / UV_SCALE_WALL, loop.vert.co.z / UV_SCALE_WALL)
-            dist = end
+            corners = np.array([v.co[:] for v in face.verts])
+            foot = min(ring_z[i], ring_z[j]) + (FOUNDATION_DEPTH if sample_ground else 0.0)
+            dress(face, *facades.wall_layout(corners, corners, foot, blind), style.wall)
 
     # Toit : triangulation qui laisse les cours ouvertes
     points = [p for ring in rings for p in ring]
     roof_area = 0.0
+    flat = np.array([(x, y, z_top) for x, y in points])
+    roof_uv = facades.roof_layout(flat, flat[:len(rings[0])])
+    wall_height = z_top - min(z for ring_z in base_z for z in ring_z)
+    covering = style.tile_kind if wall_height < TILED_HEIGHT else facades.TERRACE
     for tri in tessellate_polygon([[Vector((x, y, 0.0)) for x, y in ring] for ring in rings]):
         area = signed_area_2d([points[i] for i in tri])
         if abs(area) < 1e-9:
@@ -247,9 +240,7 @@ def add_building(bm, uv_layer, rings, height: float, sample_ground, roof_z=None)
             continue
         roof_area += abs(area)
         face.material_index = 1
-        for loop in face.loops:
-            co = loop.vert.co
-            loop[uv_layer].uv = (co.x / UV_SCALE_ROOF, co.y / UV_SCALE_ROOF)
+        dress(face, roof_uv[list(tri)], (covering, 0.0), facades.roof_color(style, covering))
 
     expected_area = sum(signed_area_2d(ring) for ring in rings)
     return misses, abs(roof_area - expected_area) <= 0.01 * abs(expected_area) + 0.01
@@ -291,15 +282,16 @@ def export_objects_glb(objs: list[bpy.types.Object], glb_path: str):
 
 
 def create_buildings_object(data: dict, name: str, collection, offset_x, offset_y, sample_ground,
-                            z_offset=None):
+                            z_offset=None, zone=""):
     """
     Crée l'objet bâtiments ; sample_ground(x, y) donne le sol en repère local, ou vaut None.
     z_offset : altitude soustraite au terrain, à fournir pour utiliser les altitudes réelles de toit.
+    zone : choisit les teintes (facades.PALETTES).
     """
     check_coordinates(data, offset_x, offset_y)
 
     bm = bmesh.new()
-    uv_layer = bm.loops.layers.uv.new("UVMap")
+    layers = bm.loops.layers.uv.new("UVMap"), bm.loops.layers.uv.new("Grille"), bm.loops.layers.float_color.new("Color")
     created = default_heights = ground_misses = bad_roofs = 0
 
     for feat in data.get("features", []):
@@ -310,6 +302,7 @@ def create_buildings_object(data: dict, name: str, collection, offset_x, offset_
             roof_z -= z_offset
             from_data = True
 
+        blind = bool(props.get("construction_legere")) or props.get("usage_1") in BLIND_USES
         for poly in iter_polygons(feat.get("geometry") or {}):
             rings = [clean_ring_2d(ring, offset_x, offset_y) for ring in poly]
             if not rings[0]:
@@ -320,7 +313,9 @@ def create_buildings_object(data: dict, name: str, collection, offset_x, offset_
                 if (signed_area_2d(ring) > 0.0) != (k == 0):
                     ring.reverse()
 
-            misses, roof_ok = add_building(bm, uv_layer, rings, height, sample_ground, roof_z)
+            identifier = props.get("cleabs") or f"{poly[0][0][0]:.0f}_{poly[0][0][1]:.0f}"
+            misses, roof_ok = add_building(
+                bm, layers, rings, height, sample_ground, roof_z, facades.style_of(identifier, zone), blind)
             created += 1
             default_heights += not from_data
             ground_misses += misses
@@ -330,9 +325,8 @@ def create_buildings_object(data: dict, name: str, collection, offset_x, offset_
     bm.to_mesh(mesh)
     bm.free()
 
-    mat_wall, mat_roof = get_or_create_materials()
-    mesh.materials.append(mat_wall)  # index 0
-    mesh.materials.append(mat_roof)  # index 1
+    for material in facades.get_materials():  # 0 : murs, 1 : toits
+        mesh.materials.append(material)
 
     remove_previous_object(name)
     obj = bpy.data.objects.new(name=name, object_data=mesh)

@@ -6,13 +6,20 @@ extends RefCounted
 ##   sol_<i>_<j>.res  collisions, par carrés de 100 m
 ##   pret.json        sommaire, écrit en dernier
 
-const VERSION := 2
+const VERSION := 3
 const DIVISORS := [8, 4, 1]  # finesse 0 : lointain, 1 : moyen, 2 : proche
 const CHUNK := 100.0
 const HALF_TILE := 250.0
 
 
+## Dans le jeu exporté, les tuiles sont livrées déjà prêtes, sans .glb : seul l'éditeur sait compresser les photos.
+static func shipped(data_dir: String, glb: String) -> String:
+	return "%s/tuiles_pretes/%s" % [data_dir, glb.get_file().get_basename()]
+
+
 static func folder(data_dir: String, glb: String) -> String:
+	if DirAccess.dir_exists_absolute(shipped(data_dir, glb)):
+		return shipped(data_dir, glb)
 	return "%s/cache_godot/%s_%d_v%d" % [data_dir, glb.get_file().get_basename(), FileAccess.get_modified_time(glb), VERSION]
 
 
@@ -70,7 +77,8 @@ static func lighten(mesh: ArrayMesh) -> ArrayMesh:
 		var material := mesh.surface_get_material(i)
 		importer.add_surface(Mesh.PRIMITIVE_TRIANGLES, mesh.surface_get_arrays(i), [], {}, material,
 			material.resource_name, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
-	importer.generate_lods(60.0, 25.0, [])
+	if not City.CALCULATED.has(importer.get_surface_material(0).resource_name):
+		importer.generate_lods(60.0, 25.0, [])  # les mesures portées par les façades ne supportent pas la simplification
 	return importer.get_mesh()
 
 
