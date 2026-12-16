@@ -33,7 +33,7 @@ Les données brutes (MNT/MNS LiDAR HD au pas de 50 cm, emprises bâties, voirie,
 
 ### Récupération directe à l'IGN (voie utilisée)
 
-[`tools/ign/fetch_ign_tiles.py`](../tools/ign/fetch_ign_tiles.py) remplace toute l'étape QGIS : il télécharge les bâtiments, les rues et les cours d'eau (BD TOPO) et le MNT (LiDAR HD) sur la Géoplateforme, et range les tuiles dans `data/` (non versionné). Première zone générée : Vieux Lyon et Fourvière, 1 km².
+[`tools/ign/fetch_ign_tiles.py`](../tools/ign/fetch_ign_tiles.py) remplace toute l'étape QGIS : il télécharge les bâtiments, les rues et les cours d'eau (BD TOPO) et le MNT (LiDAR HD) sur la Géoplateforme, et range les tuiles dans `data/` (non versionné). Zone de Lyon : 3 × 3 km, de Vaise à la Presqu'île (1er, 5e, sud du 4e et du 9e, nord du 2e), soit 36 tuiles.
 
 #### Plusieurs zones
 
@@ -110,7 +110,7 @@ blender --background --python tools/blender/batch_terrain_and_buildings_to_glb.p
 
 - **Repère** : chaque tuile est centrée sur son propre offset ; le moteur la replace grâce à `tiles_offsets.json`. `Z_OFFSET` est commun à toute la ville.
 - **Raccords** : le terrain va d'un bord exact à l'autre de la tuile, donc deux voisines partagent les mêmes points de bord.
-- **Eau** ([`terrain.py`](../tools/blender/terrain.py)) : niveau mesuré par le LiDAR, lit creusé de 3 m. Un seul niveau pour toute la zone de Lyon : à revoir avant d'ajouter le Rhône.
+- **Eau** ([`terrain.py`](../tools/blender/terrain.py)) : niveau mesuré par le LiDAR, lit creusé de 3 m. Un seul niveau pour toute la zone de Lyon : la Saône et le Rhône y sont à 5 cm près au même niveau (162,28 à 162,33 m). À revérifier avant d'agrandir encore.
 - **Rues** ([`roads.py`](../tools/blender/roads.py)) : largeur BD TOPO, plaquées sur le terrain. Tunnels et projets écartés.
 - **Ponts** : tablier et garde-corps, posés sur le terrain aux deux extrémités. Les altitudes BD TOPO des ponts ne sont pas fiables (certaines décrivent le quai).
 - **Orientation des faces** : Godot masque les faces vues de dos, Blender non. Contrôler tout nouveau maillage dans Godot.
@@ -124,7 +124,22 @@ blender --background --python tools/blender/batch_terrain_and_buildings_to_glb.p
 - Télécharger d'abord les archives `LYON_<n>EME_2018.zip` des arrondissements couverts dans `data/sources/` (environ 3 Go chacune).
 - Les maquettes sont en CC46 : conversion par [`projection.py`](../tools/blender/projection.py).
 - Les photos sont regroupées en planches de 4096 px : avec une photo par immeuble, Godot perdait des bâtiments et tombait à 3 images/s.
+- Les bâtiments de la BD TOPO absents des maquettes sont ajoutés en volumes simples (objet `_Complement_Buildings`).
+- `--manquantes` ne génère que les tuiles absentes, pour reprendre un lot interrompu.
 - Affichage, jeu et captures : [`jeu/`](../jeu/).
+
+#### Chargement dans le jeu
+
+Toute la ville ne tient pas en mémoire vidéo : une tuile dense pèse jusqu'à 800 Mo de photos. Au premier lancement, le jeu prépare chaque tuile dans `data/cache_godot/`, puis charge en arrière-plan selon la distance au joueur :
+
+| Élément | Présent |
+| --- | --- |
+| Géométrie, simplifiée automatiquement au loin | toute la zone |
+| Photos en pleine finesse | tuiles à moins de 90 m |
+| Photos au quart, puis au huitième | jusqu'à 600 m, puis au-delà |
+| Collisions, par carrés de 100 m | à moins de 130 m |
+
+Les distances sont en tête de `jeu/city_tile.gd`. `FINE_PHOTOS`, dans `jeu/city.gd`, plafonne les photos en pleine finesse à 1,9 Go : à baisser pour une petite carte graphique.
 
 Limites de la version texturée :
 

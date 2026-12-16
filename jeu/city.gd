@@ -1,39 +1,58 @@
 class_name City
 extends Node3D
-## Données de la ville : tuiles 3D (avec collisions), noms de rues et limites de la zone.
+## La ville : tuiles chargées autour du joueur, noms de rues et limites de la zone.
 
-# Mêmes zones que tools/zones.py. origin : centre en Lambert 93 ; half : demi-côtés en mètres.
+# Mêmes zones que tools/zones.py ; leur étendue est lue dans tiles_offsets.json.
+# origin : point de Lambert 93 placé à l'origine du jeu.
 # unified_water : toute l'eau est au même niveau, ce qu'exigent les reflets de water.gd.
 const ZONES := {
 	"lyon": {
-		"origin": Vector2(842000, 6519500), "half": Vector2(500, 500), "z_offset": 160.0,
+		"origin": Vector2(842000, 6519500), "z_offset": 160.0,
 		"data": "", "unified_water": true,
 		"start": Vector3(152, 10, 90), "start_yaw": 0.7,  # pont Bonaparte, face à la cathédrale
 	},
 	"fleurieux": {
-		"origin": Vector2(828500, 6528000), "half": Vector2(500, 1000), "z_offset": 240.0,
+		"origin": Vector2(828500, 6528000), "z_offset": 240.0,
 		"data": "/zones/fleurieux", "unified_water": false,
 		"start": Vector3(-285, 130, 400), "start_yaw": 0.0,  # près de la mairie
 	},
 }
 const STREET_MAX_DISTANCE := 30.0
+const FINE_PHOTOS := 170  # planches de 11 Mo en pleine finesse au plus, soit 1,9 Go de mémoire vidéo
+const UPDATE_INTERVAL := 0.25
+const BRIDGE_JOIN_RADIUS := 12.0  # collisions nécessaires pour mesurer le creux en bout de pont
 const BRIDGE_SIDEWALKS := 5.0  # trottoirs, ajoutés à la largeur de chaussée des ponts
 
 var data_dir := ProjectSettings.globalize_path("res://").path_join("../data").simplify_path()
 var zone: Dictionary = ZONES.lyon
-var water_meshes: Array[MeshInstance3D] = []
+var tiles: Array[CityTile] = []
+var streamer := Streamer.new()
+var limits := Rect2()  # x et z du monde couverts par les tuiles
+var since_update := 0.0
 var streets: Array = []  # [nom, PackedVector3Array]
 var bridges: Array = []  # [PackedVector3Array, largeur]
+var bridge_ends: Array = []  # [extrémité, direction vers la rive, largeur], à raccorder
 var grain := make_grain()
+
+
+func _ready() -> void:
+	add_child(streamer)
 
 
 func zone_dir() -> String:
 	return data_dir + zone.data
 
 
-func tiles() -> Dictionary:
+## Retourne {chemin du .glb: informations} pour les tuiles générées de la zone.
+func find_tiles() -> Dictionary:
 	var text := FileAccess.get_file_as_string(zone_dir() + "/tiles_offsets.json")
-	return JSON.parse_string(text) if text else {}
+	var manifest: Dictionary = JSON.parse_string(text) if text else {}
+	var found := {}
+	for filename: String in manifest:
+		var path := "%s/export_texture/%s.glb" % [zone_dir(), filename.get_basename().to_upper().replace("TILE", "Tile")]
+		if FileAccess.file_exists(path):
+			found[path] = manifest[filename]
+	return found
 
 
 func to_local_position(x: float, y: float, altitude := NAN) -> Vector3:
@@ -41,79 +60,64 @@ func to_local_position(x: float, y: float, altitude := NAN) -> Vector3:
 	return Vector3(x - zone.origin.x, height, zone.origin.y - y)
 
 
-func load_tile(filename: String, info: Dictionary) -> bool:
-	var path := "%s/export_texture/%s.glb" % [zone_dir(), filename.get_basename().to_upper().replace("TILE", "Tile")]
-	var document := GLTFDocument.new()
-	var state := GLTFState.new()
-	# Photos chargées à part, une par une : décompressées ensemble, elles occupent plus de 7 Go
-	state.handle_binary_image_mode = GLTFState.HANDLE_BINARY_IMAGE_MODE_DISCARD_TEXTURES
-	if document.append_from_file(path, state) != OK:
-		push_error("Tuile illisible : " + path)
-		return false
-	var textures := load_textures(path)
-	var tile := document.generate_scene(state)
+func add_tile(path: String, info: Dictionary) -> void:
+	var tile := CityTile.new()
+	tile.cache = TileCache.folder(data_dir, path)
+	tile.summary = TileCache.read(tile.cache)
+	tile.streamer = streamer
+	tile.terrain_material = terrain_material
 	tile.position = to_local_position(info.offset_x, info.offset_y)
+	tiles.append(tile)
 	add_child(tile)
-	for node: MeshInstance3D in tile.find_children("*", "MeshInstance3D", true, false):
-		if "Water" in node.name:
-			water_meshes.append(node)
-			continue
-		for i in node.mesh.get_surface_count():
-			var material: BaseMaterial3D = node.mesh.surface_get_material(i)
-			if "Terrain" in node.name:
-				node.mesh.surface_set_material(i, terrain_material(textures.get(material.resource_name)))
-			else:
-				prepare_material(material, textures)
-		add_collision(node)
-	return true
+	var area := Rect2(tile.position.x - TileCache.HALF_TILE, tile.position.z - TileCache.HALF_TILE,
+		2 * TileCache.HALF_TILE, 2 * TileCache.HALF_TILE)
+	limits = limits.merge(area) if tiles.size() > 1 else area
+	tile.start()
 
 
-## Retourne {nom du matériau: texture compressée}. Le résultat est gardé dans data/cache_godot/.
-func load_textures(path: String) -> Dictionary:
-	var file := FileAccess.open(path, FileAccess.READ)
-	file.seek(12)
-	var json_size := file.get_32()
-	file.seek(20)
-	var gltf: Dictionary = JSON.parse_string(file.get_buffer(json_size).get_string_from_utf8())
-	var binary_start := 20 + json_size + 8
-	var cache := "%s/cache_godot/%s_%d" % [data_dir, path.get_file().get_basename(), FileAccess.get_modified_time(path)]
-	DirAccess.make_dir_recursive_absolute(cache)
-
-	var textures := {}
-	for material: Dictionary in gltf.materials:
-		var slot: Dictionary = material.get("pbrMetallicRoughness", {}).get("baseColorTexture", {})
-		if slot.is_empty():
-			continue
-		var index := int(gltf.textures[int(slot.index)].source)
-		var cached := "%s/%d.res" % [cache, index]
-		if not FileAccess.file_exists(cached):
-			var view: Dictionary = gltf.bufferViews[int(gltf.images[index].bufferView)]
-			file.seek(binary_start + int(view.get("byteOffset", 0)))
-			var bytes := file.get_buffer(int(view.byteLength))
-			var image := Image.new()
-			if gltf.images[index].mimeType == "image/png":
-				image.load_png_from_buffer(bytes)
-			else:
-				image.load_jpg_from_buffer(bytes)
-			image.generate_mipmaps()
-			image.compress(Image.COMPRESS_S3TC, Image.COMPRESS_SOURCE_SRGB)
-			ResourceSaver.save(ImageTexture.create_from_image(image), cached)
-		textures[material.name] = ResourceLoader.load(cached)
-	return textures
+## Point autour duquel charger : le joueur ou la caméra libre.
+func set_focus(point: Vector3) -> void:
+	streamer.focus = point
 
 
-func prepare_material(material: BaseMaterial3D, textures: Dictionary) -> void:
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED  # les maquettes contiennent des murs à une seule face
-	material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	if material.resource_name in textures:
-		material.albedo_texture = textures[material.resource_name]
+func _process(delta: float) -> void:
+	since_update += delta
+	if since_update >= UPDATE_INTERVAL:
+		refresh()
+
+
+func refresh() -> void:
+	since_update = 0.0
+	# Les plus proches d'abord, avec un avantage aux tuiles déjà fines pour éviter les allers-retours
+	var order := tiles.duplicate()
+	var rank := func(tile: CityTile) -> float: return tile.distance_to(streamer.focus) - (10.0 if tile.level == 2 else 0.0)
+	order.sort_custom(func(a: CityTile, b: CityTile) -> bool: return rank.call(a) < rank.call(b))
+	var left := FINE_PHOTOS
+	for tile: CityTile in order:
+		var cost: int = tile.photo_count()
+		# La tuile où se trouve le joueur est toujours fine, même si elle dépasse à elle seule
+		var fine: bool = cost <= left or tile == order[0]
+		tile.update(streamer.focus, fine)
+		if tile.level == 2:
+			left -= cost
+	join_bridges()
+
+
+## Faux aussi là où aucune tuile n'a été générée : le joueur y resterait figé plutôt que de tomber.
+func has_ground(point: Vector3, radius: float) -> bool:
+	return tiles.any(func(tile: CityTile) -> bool: return tile.distance_to(point) == 0.0) and tiles.all(func(tile: CityTile) -> bool: return tile.has_ground(point, radius))
+
+
+## Part de ce qui doit être chargé avant de jouer : tout, à la finesse voulue ici.
+func progress() -> float:
+	var ready := tiles.filter(func(tile: CityTile) -> bool: return tile.is_settled(streamer.focus)).size()
+	return float(ready) / maxi(tiles.size(), 1)
 
 
 ## Le terrain reste invisible vu de dessous : la caméra des reflets regarde à travers.
-func terrain_material(photo: Texture2D) -> ShaderMaterial:
+func terrain_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = load("res://terrain.gdshader")
-	material.set_shader_parameter("photo", photo)
 	material.set_shader_parameter("grain", grain)
 	return material
 
@@ -143,9 +147,11 @@ func add_collision(node: MeshInstance3D) -> void:
 ## Murs invisibles au bord de la zone : au-delà, il n'y a pas de sol.
 func add_limits() -> void:
 	var body := StaticBody3D.new()
-	for normal: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
+	var inside := limits.grow(-1.0)
+	for plane: Plane in [Plane(Vector3.RIGHT, inside.position.x), Plane(Vector3.LEFT, -inside.end.x),
+			Plane(Vector3.BACK, inside.position.y), Plane(Vector3.FORWARD, -inside.end.y)]:
 		var shape := WorldBoundaryShape3D.new()
-		shape.plane = Plane(normal, -((zone.half.x if normal.x else zone.half.y) - 1.0))
+		shape.plane = plane
 		var collision := CollisionShape3D.new()
 		collision.shape = shape
 		body.add_child(collision)
@@ -172,17 +178,25 @@ func load_streets() -> void:
 			streets.append([street, line])
 
 
-## Comble le creux entre les tabliers de pont et le sol, qui viennent de sources différentes.
-## À appeler une fois les collisions actives.
-func join_bridges() -> void:
+func find_bridge_ends() -> void:
 	for bridge: Array in bridges:
 		var line: PackedVector3Array = bridge[0]
 		for end: Array in [[line[0], line[1]], [line[-1], line[-2]]]:
 			var tip: Vector3 = end[0]
 			var continues := bridges.any(func(other: Array) -> bool:
 				return other != bridge and (other[0][0].distance_to(tip) < 1.0 or other[0][-1].distance_to(tip) < 1.0))
-			if not continues:
-				join_bridge_end(tip, Vector3(tip.x - end[1].x, 0, tip.z - end[1].z).normalized(), bridge[1])
+			if not continues and limits.grow(-BRIDGE_JOIN_RADIUS).has_point(Vector2(tip.x, tip.z)):
+				bridge_ends.append([tip, Vector3(tip.x - end[1].x, 0, tip.z - end[1].z).normalized(), bridge[1]])
+
+
+## Comble le creux entre les tabliers de pont et le sol, qui viennent de sources différentes,
+## dès que les collisions voisines sont là.
+func join_bridges() -> void:
+	for end: Array in bridge_ends.duplicate():
+		if end[0].distance_to(streamer.focus) < CityTile.GROUND and has_ground(end[0], BRIDGE_JOIN_RADIUS):
+			bridge_ends.erase(end)
+			# Les corps ajoutés à cette image ne répondent aux rayons qu'après une étape de physique
+			get_tree().create_timer(0.1, true, true).timeout.connect(join_bridge_end.bindv(end))
 
 
 func join_bridge_end(tip: Vector3, outward: Vector3, width: float) -> void:
@@ -225,7 +239,6 @@ func join_bridge_end(tip: Vector3, outward: Vector3, width: float) -> void:
 	node.mesh = tool.commit()
 	add_child(node)
 	add_collision(node)
-	print("Raccord de pont : %.1f m vers %s" % [a.distance_to(b), a.round()])
 
 
 func height_below(point: Vector3) -> float:

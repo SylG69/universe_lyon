@@ -1,4 +1,8 @@
 """Contrôles du pipeline sans téléchargement. Lancement : python tests/test_pipeline.py"""
+import tempfile
+import struct
+import os
+import json
 import math
 import sys
 import unittest
@@ -70,7 +74,7 @@ class PipelineTest(unittest.TestCase):
     def test_zones(self):
         lyon = zones.current(["script.py"])
         self.assertEqual((lyon["extent"], lyon["z_offset"], lyon["data"].name),
-                         ((841500, 6519000, 842500, 6520000), 160.0, "data"))
+                         ((840000, 6519000, 843000, 6522000), 160.0, "data"))
         self.assertIs(zones.current(["blender", "--", "--zone", "fleurieux"]), zones.ZONES["fleurieux"])
         for argv in (["--zone"], ["--zone", "paris"]):
             with self.assertRaises(SystemExit):
@@ -99,6 +103,36 @@ class PipelineTest(unittest.TestCase):
         for vertex in surface.data.vertices:
             self.assertEqual(vertex.co.z, 10 if vertex.co.x < 50 else 30)
         self.assertEqual({round(v.co.z) for v in ground.data.vertices}, {7, 10, 27, 30})
+
+
+class GlbTest(unittest.TestCase):
+    def test_replace_images(self):
+        """Les photos changent de taille sans décaler la géométrie rangée après elles."""
+        import glb
+
+        geometry = b"GEOMETRIE123"
+        gltf = {"asset": {"version": "2.0"}, "images": [{"name": "a", "mimeType": "image/png", "bufferView": 0}],
+                "bufferViews": [{"buffer": 0, "byteLength": 4}, {"buffer": 0, "byteOffset": 4, "byteLength": 12}],
+                "buffers": [{"byteLength": 16}]}
+        header = json.dumps(gltf).encode()
+        header += b" " * (-len(header) % 4)
+        with tempfile.TemporaryDirectory() as folder:
+            path, photo = os.path.join(folder, "t.glb"), os.path.join(folder, "p.jpg")
+            with open(photo, "wb") as f:
+                f.write(b"\xff\xd8" + b"x" * 99)
+            with open(path, "wb") as f:
+                f.write(struct.pack("<4sIIII", b"glTF", 2, 44 + len(header), len(header), 0x4E4F534A) + header
+                        + struct.pack("<II", 16, 0x004E4942) + b"\x89PNG" + geometry)
+            glb.replace_images(path, {"a": photo})
+            data = open(path, "rb").read()
+        self.assertEqual(struct.unpack("<I", data[8:12])[0], len(data))
+        size = struct.unpack("<I", data[12:16])[0]
+        result = json.loads(data[20:20 + size])
+        binary = data[28 + size:]
+        view = result["bufferViews"][1]
+        self.assertEqual(binary[view["byteOffset"]:view["byteOffset"] + view["byteLength"]], geometry)
+        self.assertEqual(result["images"][0]["mimeType"], "image/jpeg")
+        self.assertEqual(result["bufferViews"][0]["byteLength"], 101)
 
 
 if __name__ == "__main__":

@@ -25,7 +25,7 @@ func _ready() -> void:
 			get_tree().quit(1)
 			return
 	city.zone = City.ZONES[zone_name]
-	player.limit = city.zone.half - Vector2(2, 2)
+	player.city = city
 	add_child(ambiance)
 	add_child(city)
 	add_child(hud)
@@ -45,30 +45,64 @@ func _ready() -> void:
 
 
 func load_city() -> bool:
-	var tiles := city.tiles()
-	if tiles.is_empty():
-		return fail("Aucune tuile dans %s.\nVoir docs/PIPELINE.md pour les générer." % city.data_dir)
-	var done := 0
-	for filename: String in tiles:
-		done += 1
-		hud.loading_text.text = "Chargement de %s… %d / %d" % [zone_name.capitalize(), done, tiles.size()]
+	var found := city.find_tiles()
+	if found.is_empty():
+		return fail("Aucune tuile dans %s.\nVoir docs/PIPELINE.md pour les générer." % city.zone_dir())
+	var missing := found.keys().filter(func(path: String) -> bool:
+		return TileCache.read(TileCache.folder(city.data_dir, path)).is_empty())
+	for i in missing.size():
+		hud.loading_text.text = "Préparation des tuiles, une seule fois… %d / %d" % [i + 1, missing.size()]
+		print("Préparation %d / %d : %s" % [i + 1, missing.size(), missing[i].get_file()])
 		await get_tree().process_frame
 		await get_tree().process_frame
-		if not city.load_tile(filename, tiles[filename]):
-			return fail("Tuile illisible : %s\nVoir docs/PIPELINE.md pour la générer." % filename)
-		print("%s chargée à %.1f s" % [filename.get_basename(), Time.get_ticks_msec() / 1000.0])
-	city.load_streets()
-	city.add_limits()
+		if not TileCache.build(city.data_dir, missing[i]):
+			return fail("Tuile illisible : %s\nVoir docs/PIPELINE.md pour la générer." % missing[i])
+
 	add_child(water)
 	if city.zone.unified_water:
-		water.setup(city.water_meshes, ambiance.environment)
+		water.setup(ambiance.environment)
 	else:
 		water.set_process(false)
-	await get_tree().physics_frame
-	await get_tree().physics_frame
-	city.join_bridges()
+	city.set_focus(start_point())
+	for path: String in found:
+		city.add_tile(path, found[path])
+		if city.zone.unified_water:
+			city.tiles[-1].scene_ready.connect(func(tile: CityTile) -> void:
+				var mesh := tile.get_child(0).get_node_or_null("Water")
+				if mesh:
+					water.add_mesh(mesh))
+	city.load_streets()
+	city.add_limits()
+	city.find_bridge_ends()
+	await wait_for_city()
 	hud.loading.hide()
 	return true
+
+
+## Attend que tout soit chargé autour du point courant.
+func wait_for_city() -> void:
+	city.streamer.budget = 100000
+	city.refresh()
+	while city.progress() < 1.0:
+		hud.loading_text.text = "Chargement de %s… %d %%" % [zone_name.capitalize(), 100 * city.progress()]
+		await get_tree().process_frame
+	city.streamer.budget = Streamer.APPLY_BUDGET_USEC
+	await get_tree().create_timer(0.3).timeout
+	city.refresh()
+	print("Ville prête à %.1f s, mémoire vidéo %.0f Mo" % [Time.get_ticks_msec() / 1000.0,
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1e6])
+
+
+func start_point() -> Vector3:
+	var save := ConfigFile.new()
+	if "--essai" not in OS.get_cmdline_user_args() and save.load(save_path()) == OK:
+		return save.get_value("joueur", "position")
+	return city.zone.start
+
+
+func _process(_delta: float) -> void:
+	if playing:
+		city.set_focus(player.global_position)
 
 
 func fail(text: String) -> bool:
@@ -80,22 +114,24 @@ func fail(text: String) -> bool:
 
 
 func start_game(resume: bool) -> void:
-	if city.zone.unified_water and not city.water_meshes.is_empty():
+	if city.zone.unified_water:
 		player.water_level = water.level
+	player.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(player)
-	go_to_start()
 	var save := ConfigFile.new()
 	if resume and save.load(save_path()) == OK:
-		player.place(save.get_value("joueur", "position"), save.get_value("joueur", "direction"))
+		player.place(save.get_value("joueur", "position") + Vector3.UP * 0.1, save.get_value("joueur", "direction"))
 		character = save.get_value("joueur", "personnage", "")
+	else:
+		go_to_start()
 	choose_character(0)
 	player.character_change_requested.connect(choose_character.bind(1))
 	player.fell_in_water.connect(hud.show_message.bind("Plouf ! Retour sur la berge."))
 	hud.resumed.connect(set_paused.bind(false))
 	hud.restarted.connect(func() -> void:
 		player.set_flying(false)
-		go_to_start()
-		set_paused(false))
+		set_paused(false)
+		go_to_start())
 	hud.quit_requested.connect(quit_game)
 	get_tree().auto_accept_quit = false
 	playing = true
@@ -124,11 +160,27 @@ func save_path() -> String:
 
 
 func go_to_start() -> void:
+	if not city.has_ground(city.zone.start, 5.0):
+		await load_around(city.zone.start)
 	player.place(ground_below(city.zone.start + Vector3.UP * 5), city.zone.start_yaw)
+
+
+## Écran de chargement pendant un saut vers un lieu éloigné.
+func load_around(point: Vector3) -> void:
+	var was_playing := playing
+	playing = false
+	hud.loading.show()
+	city.set_focus(point)
+	await wait_for_city()
+	player.place(point, player.arm.rotation.y)
+	hud.loading.hide()
+	playing = was_playing
 
 
 func ground_below(point: Vector3) -> Vector3:
 	var height := city.height_below(point)
+	if height == -INF:  # point sous le relief : rues et LiDAR diffèrent parfois de quelques mètres
+		height = city.height_below(point + Vector3.UP * 30)
 	return Vector3(point.x, height + 0.1, point.z) if height > -INF else point
 
 
