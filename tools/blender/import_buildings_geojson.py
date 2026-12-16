@@ -282,10 +282,11 @@ def export_objects_glb(objs: list[bpy.types.Object], glb_path: str):
 
 
 def create_buildings_object(data: dict, name: str, collection, offset_x, offset_y, sample_ground,
-                            z_offset=None):
+                            z_offset=None, zone=""):
     """
     Crée l'objet bâtiments ; sample_ground(x, y) donne le sol en repère local, ou vaut None.
     z_offset : altitude soustraite au terrain, à fournir pour utiliser les altitudes réelles de toit.
+    zone : choisit les teintes (facades.PALETTES).
     """
     check_coordinates(data, offset_x, offset_y)
 
@@ -314,7 +315,7 @@ def create_buildings_object(data: dict, name: str, collection, offset_x, offset_
 
             identifier = props.get("cleabs") or f"{poly[0][0][0]:.0f}_{poly[0][0][1]:.0f}"
             misses, roof_ok = add_building(
-                bm, layers, rings, height, sample_ground, roof_z, facades.style_of(identifier), blind)
+                bm, layers, rings, height, sample_ground, roof_z, facades.style_of(identifier, zone), blind)
             created += 1
             default_heights += not from_data
             ground_misses += misses

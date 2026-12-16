@@ -321,6 +321,7 @@ class FacadesTest(unittest.TestCase):
         self.assertGreater(uv[2, 1], uv[1, 1])
         style = facades.style_of("immeuble")
         self.assertEqual(style, facades.style_of("immeuble"))
+        self.assertNotEqual(style, facades.style_of("immeuble", "fleurieux"))  # teintes du village
         self.assertEqual(facades.roof_kind(style, 0), facades.TERRACE)
         self.assertEqual(facades.roof_kind(style, facades.slope_of(roof)), style.tile_kind)
 
