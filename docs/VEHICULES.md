@@ -4,7 +4,53 @@ Ressources pour modéliser voitures, vélos, trottinettes, bus, tramways, métro
 
 **Piste retenue pour l'instant** : modéliser nous-mêmes les véhicules emblématiques (tramway, métro, TER), prendre des modèles libres pour les voitures, vélos et trottinettes, et des matériaux CC0 pour les surfaces.
 
-Aujourd'hui, le seul véhicule du jeu est la rame du train de Fleurieux, dessinée par le code (`jeu/train.gd`), sans modèle externe.
+Aujourd'hui, le seul véhicule du jeu est la rame du train de Fleurieux, dessinée par le code (`jeu/train.gd`), sans modèle externe. La rame de métro ci-dessous est modélisée mais pas encore placée dans le jeu.
+
+## Générateur
+
+`tools/blender/vehicules.py` dessine chaque véhicule d'après une recette (dimensions, profil, nez, portes, vitres, bogies, bancs, livrée) et écrit `data/vehicules/<nom>.glb`.
+
+```bash
+.venv/bin/python tools/blender/vehicules.py metro_d
+godot --path jeu --script captures_vehicule.gd -- metro_d   # vues de contrôle dans data/rendus/
+```
+
+Repère dans Godot, comme `train.gd` : avant vers -Z, droite vers +X, zéro sur le plan de roulement, 1 unité = 1 m.
+
+| Objet | Origine et usage |
+| --- | --- |
+| `Voiture_<v>` | Milieu de la voiture, au sol. Voiture 1 devant |
+| `Porte_<v>_<rang>_<D ou G>_<Av ou Ar>` | Bas du vantail, sur la peau extérieure ; rang 1 devant, côté droit ou gauche. Ouvrir : écarter de `recul_porte`, puis glisser de `course_porte` vers l'avant (`Av`, -Z) ou l'arrière (`Ar`, +Z) |
+| `Bogie_<v>_<b>` | Pivot, au sol ; tourne autour de Y |
+| `Essieu_<v>_<b>_<e>` | Centre de l'essieu, enfant du bogie ; tourne autour de X |
+| `Phares_Av`, `Feux_Av`, `Phares_Ar`, `Feux_Ar` | À afficher selon le sens de marche |
+| `Caisse_<v>_N0`, `Interieur_<v>_N0` | Niveau proche, avec portes, bogies et essieux |
+| `Caisse_<v>_N1`, `Caisse_<v>_N2` | Niveaux lointains : caisse seule, portes peintes et fermées |
+
+`course_porte`, `recul_porte` et `distances` (seuils conseillés entre niveaux, en mètres) sont dans la métadonnée `extras` de la racine. **Un seul niveau doit être visible à la fois** : c'est au jeu de le choisir, le .glb les contient tous.
+
+Les couleurs sont portées par les sommets : six matériaux suffisent (laque, mat, métal, vitre, éclairage, feu rouge) et aucune texture n'est utilisée.
+
+## Métro de la ligne D (`metro_d`)
+
+Rame inspirée du MPL 85 : deux voitures sans passage entre elles, sur pneus, sans conducteur, baies vitrées aux quatre extrémités. Livrée inventée : ivoire et pétrole séparés par une vague, portes safran.
+
+| Dimension | Valeur | Source |
+| --- | --- | --- |
+| Longueur de la rame, d'une voiture | 36,17 m ; 17,934 m | [Ferro-Lyon](http://www.ferro-lyon.net/Metro-sur-pneus/ligne-D/87-040Le-MPL85), [Wikipédia](https://fr.wikipedia.org/wiki/MPL_85) |
+| Largeur, hauteur | 2,89 m ; 3,45 m | Les mêmes |
+| Plancher, hauteur sous plafond | 1,10 m ; 2,075 m | Ferro-Lyon |
+| Entraxe des bogies, empattement | 11,50 m ; 2,00 m | Ferro-Lyon |
+| Roues à pneus, roues de secours en acier | 1,005 m ; 0,86 m de diamètre | Ferro-Lyon |
+| Portes | 3 par face et par voiture, deux vantaux, passage de 1,30 × 1,90 m | Ferro-Lyon |
+| Places assises | 72 (32 et 40), en long depuis 2009 | Ferro-Lyon, Wikipédia |
+
+**Estimé** :
+
+- d'après un [dessin de profil](https://commons.wikimedia.org/wiki/File:MPL85_motrice_profil.svg) et des photos de Wikimedia Commons : position des portes, taille des vitres, forme du nez, courbure des flancs, passages de roues ;
+- écart entre voitures (0,30 m), déduit des deux longueurs en supposant que les attelages ne dépassent pas ;
+- répartition des bancs (6 places entre les portes, 4 aux extrémités), qui redonne le total réel ; barres, pupitre et appuis simplifiés ;
+- voie des pneus (1,98 m), roues de guidage, châssis, et piste de roulement supposée au niveau du rail.
 
 ## Modèles 3D
 
