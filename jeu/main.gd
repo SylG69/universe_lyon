@@ -41,7 +41,7 @@ func _ready() -> void:
 	var mode := OS.get_cmdline_user_args()
 	if "--captures" in mode:
 		hud.hide()
-		await load("res://captures.gd").new().run(self)
+		await load("res://captures_fleurieux.gd" if zone_name == "fleurieux" else "res://captures.gd").new().run(self)
 		player.free()
 		get_tree().quit()
 		return
