@@ -35,7 +35,7 @@ jobs:
           pip install -r requirements.txt
 
       - name: Tests
-        run: python tests/test_pipeline.py
+        run: python -m unittest discover tests
 
       - name: Télécharger les données IGN
         run: python tools/ign/fetch_ign_tiles.py

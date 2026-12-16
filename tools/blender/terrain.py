@@ -126,22 +126,36 @@ def axis_points(start: float, end: float, pad: int = 0):
     return start + np.arange(-pad, count + pad + 1) * TERRAIN_STEP
 
 
-def water_level(water, manifest: dict, elevation_of):
-    """Niveau médian mesuré par le LiDAR sur l'eau, commun à toute la zone ; None sans eau."""
+def water_level(water, manifest: dict, elevation_of, step=10.0):
+    """Niveau médian mesuré par le LiDAR sur l'eau, commun à toute l'eau donnée ; None sans eau."""
     samples = []
     for filename, info in manifest.items():
         elevation = elevation_of(filename)
         if elevation is None:
             continue
         b = info["tile_bounds"]
-        gx, gy = np.meshgrid(np.arange(b["xmin"], b["xmax"], 10.0), np.arange(b["ymin"], b["ymax"], 10.0))
+        gx, gy = np.meshgrid(np.arange(b["xmin"], b["xmax"], step), np.arange(b["ymin"], b["ymax"], step))
         z = elevation.sample(gx, gy)[inside_polygons(water, gx, gy)]
         samples.append(z[np.isfinite(z)])
     samples = np.concatenate(samples) if samples else np.array([])
     return float(np.median(samples)) if samples.size else None
 
 
-def create_terrain_and_water(tile_name, elevation, bounds, offset_x, offset_y, z_offset, water, level, collection):
+def water_bodies(water, manifest: dict, elevation_of, separate: bool):
+    """
+    Retourne [(contours, niveau, tolérance autour des contours en mailles)].
+    separate : un niveau par plan d'eau permanent. Sans tolérance dans ce cas : sous la digue d'un
+    étang, le terrain est plus bas que l'eau et serait inondé à tort.
+    """
+    if not separate:
+        level = water_level(water, manifest, elevation_of)
+        return [] if level is None else [(water, level, BANK_CELLS)]
+    ponds = [[f] for f in water if f["properties"]["persistance"] == "Permanent"]
+    levels = [water_level(pond, manifest, elevation_of, TERRAIN_STEP) for pond in ponds]
+    return [(pond, level, 0) for pond, level in zip(ponds, levels) if level is not None]
+
+
+def create_terrain_and_water(tile_name, elevation, bounds, offset_x, offset_y, z_offset, bodies, collection):
     """
     Grille allant d'un bord exact à l'autre : deux tuiles voisines partagent leurs points de bord.
     Le lit est creusé sous le plan d'eau, dont les bords passent sous les berges.
@@ -151,15 +165,15 @@ def create_terrain_and_water(tile_name, elevation, bounds, offset_x, offset_y, z
         axis_points(bounds["xmin"], bounds["xmax"], pad), axis_points(bounds["ymin"], bounds["ymax"], pad)
     )
     gz = elevation.sample(gx, gy)
-    wet = np.zeros(gz.shape, dtype=bool)
-    if level is not None:
-        near_water = dilate(inside_polygons(water, gx, gy), BANK_CELLS)
+    surface = np.full(gz.shape, np.nan)  # niveau de l'eau, NaN à sec
+    for water, level, bank_cells in bodies:
+        near_water = dilate(inside_polygons(water, gx, gy), bank_cells)
         wet = near_water & (gz < level + WATER_TOLERANCE)
         gz = np.where(wet, level - RIVER_DEPTH, gz)
-    water_cells = dilate(wet, 1)
+        surface[dilate(wet, 1)] = level
 
     core = (slice(pad, -pad), slice(pad, -pad))
-    gx, gy, gz, water_cells = gx[core], gy[core], gz[core], water_cells[core]
+    gx, gy, gz, surface = gx[core], gy[core], gz[core], surface[core].ravel()
     valid = np.isfinite(gz).ravel()
     if not valid.any():
         raise ValueError("aucune altitude valide dans le MNT.")
@@ -181,10 +195,10 @@ def create_terrain_and_water(tile_name, elevation, bounds, offset_x, offset_y, z
     objects = [add(f"{tile_name}_Terrain", gz.ravel() - z_offset, kept, valid,
                    get_material("Mat_Terrain", (0.32, 0.42, 0.25)), True)]
 
-    flooded = triangles[water_cells.ravel()[triangles].all(axis=1)]
+    flooded = triangles[np.isfinite(surface[triangles]).all(axis=1)]
     if len(flooded):
         used = np.zeros(gx.size, dtype=bool)
         used[flooded] = True
-        objects.append(add(f"{tile_name}_Water", np.full(gx.size, level - z_offset), flooded, used,
+        objects.append(add(f"{tile_name}_Water", surface - z_offset, flooded, used,
                            get_material("Mat_Water", (0.05, 0.14, 0.17), 0.08), False))
     return objects

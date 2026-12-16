@@ -23,7 +23,7 @@ Adresse des archives : `https://download.data.grandlyon.com/files/grandlyon/imag
 python tools/ign/fetch_ign_tiles.py   # bâtiments, rues, eau, MNT, orthophoto, manifeste
 ```
 
-Changer de zone : modifier `EXTENT`, aligné sur 500 m, puis télécharger les archives des arrondissements couverts.
+Autre zone : l'ajouter à `tools/zones.py` (emprise alignée sur 500 m) et à `City.SOURCES` dans `jeu/city.gd`, puis passer `--zone <nom>` aux scripts. Pour Lyon, télécharger les archives des arrondissements couverts.
 
 ## Règles
 

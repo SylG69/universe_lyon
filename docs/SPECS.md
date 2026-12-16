@@ -105,9 +105,22 @@ Les points cochés sont décidés, les autres restent à trancher plus tard.
 - [x] **Moteur et plateforme** : **Godot 4 sur PC**, décidé le 15 décembre 2026.
   - Raisons : léger, natif sous Linux, importe les `.glb`, scènes et scripts en texte faciles à versionner.
   - Conséquence : le chargement des tuiles autour du joueur est à programmer nous-mêmes.
-- [ ] **Genre du jeu** : exploration libre, livraisons, photographie, quêtes ?
-  - Peut attendre : le socle (ville et déplacements) est le même.
+- [x] **Genre du jeu** : deux modes, décidés le 15 décembre 2026 (voir section 6).
+  - **Exploration** : parcourir la ville à pied ou avec les moyens de transport.
+  - **Quêtes** : missions, PNJ, police, pompiers, etc.
 - [ ] **Licences des données** : quelles obligations si le jeu est distribué ?
   - OpenStreetMap est sous ODbL : attribution et, dans certains cas, partage à l'identique des bases dérivées. Plus contraignant que la Licence Ouverte.
 - [ ] **Zone du prototype** : par quel secteur commencer ?
   - Proposition : environ 1 km² sur Vieux Lyon et Fourvière (forte pente, Saône, ponts, bâti dense), pour tester toute la chaîne avant la ville entière.
+
+## 6. Étapes du jeu
+
+1. [ ] **Balade à pied** dans la zone déjà construite (Vieux Lyon, Fourvière, Saône). Étape en cours, projet dans `jeu/`.
+2. [ ] **Transports** : voiture, train, métro, tramway.
+   - Les gares, stations de métro et arrêts de tramway doivent être fonctionnels (y entrer, attendre, monter, descendre).
+   - Bus : plus tard.
+   - Commencé : train entre Saint-Paul et Fleurieux, gares intermédiaires comprises ([FERROVIAIRE.md](FERROVIAIRE.md)).
+3. [ ] **Quêtes** : missions, PNJ, police, pompiers.
+4. [ ] **Éditeur de personnage** : genre (homme, femme et autres genres, de façon inclusive), habits, coupe de cheveux, etc.
+
+L'ordre des étapes 2 à 4 n'est pas fixé.
