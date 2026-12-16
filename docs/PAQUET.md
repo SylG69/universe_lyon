@@ -12,7 +12,7 @@ Les données sont à part car les refaire demande 12 Go de sources et plus d'une
 
 ## Publier les données
 
-Après avoir suivi [PIPELINE.md](PIPELINE.md) :
+Après avoir suivi [PIPELINE.md](PIPELINE.md), lancer une fois le jeu avec Godot (`godot --path jeu`) jusqu'à la fin de la préparation des tuiles, puis :
 
 ```bash
 python tools/paquet/paquet.py donnees   # écrit dist/donnees-jeu.zip
@@ -22,7 +22,7 @@ gh release upload donnees-jeu dist/donnees-jeu.zip --clobber   # les fois suivan
 
 Sans `gh` : page « Releases » du dépôt, nouvelle release avec l'étiquette `donnees-jeu`, y déposer le fichier.
 
-Le script s'arrête si une tuile manque ou si un JSON contient un `NaN`, que Godot refuse.
+Le script s'arrête si une tuile manque, si elle a changé depuis sa préparation, ou si un JSON contient un `NaN`, que Godot refuse.
 
 ## Livrer une version
 
@@ -40,7 +40,7 @@ L'un ou l'autre système s'exporte depuis Windows comme depuis Linux.
 
 ## À savoir
 
-- Le premier lancement prépare les tuiles dans `data/cache_godot/`, à côté du programme : le dossier doit être accessible en écriture.
+- Les tuiles sont livrées déjà préparées (`data/tuiles_pretes/`), sans les `.glb`. Un jeu exporté ne sait pas compresser les photos : préparées chez le joueur, elles prendraient 9,3 Go au lieu de 1,9 Go et bien plus de mémoire vidéo.
 - Un nouveau type de fichier lu par le jeu doit être ajouté à `ZONE_FILES` ou `SHARED_FILES` dans [paquet.py](../tools/paquet/paquet.py), et sa source à `CREDITS.txt`.
 - L'exécutable Windows n'est pas signé : Windows affiche un avertissement.
 - GitHub refuse les fichiers de release de plus de 2 Gio ; le script le vérifie.

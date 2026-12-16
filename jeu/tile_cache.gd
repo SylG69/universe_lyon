@@ -12,7 +12,14 @@ const CHUNK := 100.0
 const HALF_TILE := 250.0
 
 
+## Dans le jeu exporté, les tuiles sont livrées déjà prêtes, sans .glb : seul l'éditeur sait compresser les photos.
+static func shipped(data_dir: String, glb: String) -> String:
+	return "%s/tuiles_pretes/%s" % [data_dir, glb.get_file().get_basename()]
+
+
 static func folder(data_dir: String, glb: String) -> String:
+	if DirAccess.dir_exists_absolute(shipped(data_dir, glb)):
+		return shipped(data_dir, glb)
 	return "%s/cache_godot/%s_%d_v%d" % [data_dir, glb.get_file().get_basename(), FileAccess.get_modified_time(glb), VERSION]
 
 

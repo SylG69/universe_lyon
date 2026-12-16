@@ -63,7 +63,7 @@ func find_tiles() -> Dictionary:
 		var manifest: Variant = read_json(data_dir + source.data + "/tiles_offsets.json")
 		for filename: String in manifest if manifest else {}:
 			var path := "%s/export_texture/%s.glb" % [data_dir + source.data, filename.get_basename().to_upper().replace("TILE", "Tile")]
-			if FileAccess.file_exists(path):
+			if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(TileCache.shipped(data_dir, path)):
 				found[path] = manifest[filename].merged(source)
 	return found
 

@@ -1,5 +1,6 @@
 """Contrôles du paquet téléchargeable, sans Godot ni données. Lancement : python -m unittest discover tests."""
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -16,9 +17,14 @@ class PaquetTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.data = Path(folder.name) / "data"
         self.write("tiles_offsets.json", json.dumps({"tile_x20_y38.geojson": {}}))
-        for name in ("rues.geojson", "export_texture/Tile_X20_Y38.glb", "personnages/alix.glb", "sources/gros.zip",
-                     "cache_godot/a.res", "rail/brut/b.json"):
+        for name in ("rues.geojson", "export_texture/Tile_X20_Y38.glb", "personnages/alix.glb", "sources/gros.zip", "rail/brut/b.json"):
             self.write(name)
+        glb = self.data / "export_texture/Tile_X20_Y38.glb"
+        os.utime(glb, (1000, 1000))
+        version = paquet.re.search(r"VERSION := (\d+)", (paquet.ROOT / "jeu/tile_cache.gd").read_text(encoding="utf-8"))[1]
+        self.cache = f"cache_godot/Tile_X20_Y38_1000_v{version}"
+        self.write(self.cache + "/pret.json")
+        self.write(self.cache + "/0_2.res")
 
     def write(self, name, text="{}"):
         path = self.data / name
@@ -26,10 +32,23 @@ class PaquetTest(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
 
     def names(self):
-        return {file.as_posix() for file in paquet.collect(self.data)}
+        return {name for _, name in paquet.collect(self.data)}
 
     def test_only_what_the_game_reads(self):
-        self.assertEqual(self.names(), {"tiles_offsets.json", "rues.geojson", "export_texture/Tile_X20_Y38.glb", "personnages/alix.glb"})
+        self.assertEqual(self.names(), {"tiles_offsets.json", "rues.geojson", "personnages/alix.glb",
+                                        "tuiles_pretes/Tile_X20_Y38/pret.json", "tuiles_pretes/Tile_X20_Y38/0_2.res"})
+
+    def test_outdated_preparation_is_refused(self):
+        os.utime(self.data / "export_texture/Tile_X20_Y38.glb", (2000, 2000))
+        with self.assertRaisesRegex(SystemExit, "Tile_X20_Y38"):
+            self.names()
+
+    def test_data_archive_gives_the_same_files(self):
+        before, target = self.names(), self.data.parent / "donnees.zip"
+        paquet.pack(target, [(file, name, False) for file, name in paquet.collect(self.data)])
+        with zipfile.ZipFile(target) as archive:
+            archive.extractall(self.data.parent / "copie")
+        self.assertEqual({name for _, name in paquet.collect(self.data.parent / "copie")}, before)
 
     def test_missing_tile_is_refused(self):
         self.write("tiles_offsets.json", json.dumps({"tile_x20_y38.geojson": {}, "tile_x-4_y22.geojson": {}}))

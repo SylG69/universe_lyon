@@ -8,6 +8,7 @@ Sans dépendance. « jeu » demande Godot et ses modèles d'export. Voir docs/PA
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,9 +21,10 @@ NAME = "Universe Lyon"
 SYSTEMS = {"windows": ("Windows", "UniverseLyon.exe"), "linux": ("Linux", "UniverseLyon.x86_64")}
 ZONES = ["", "zones/fleurieux", "zones/ligne"]
 # Ce que lit le jeu ; tout le reste de data/ (sources, relief brut, cache) reste en dehors du paquet
-ZONE_FILES = ["tiles_offsets.json", "rues.geojson", "eau.geojson", "export_texture/Tile_*.glb"]
+ZONE_FILES = ["tiles_offsets.json", "rues.geojson", "eau.geojson"]
 SHARED_FILES = ["horizon/*", "personnages/*.glb", "rail/voie.json", "transports/metro.json", "vehicules/*.glb"]
-REQUIRED = ["tiles_offsets.json", "rues.geojson", "export_texture/Tile_*.glb", "personnages/*.glb"]
+REQUIRED = ["tiles_offsets.json", "rues.geojson", "personnages/*.glb"]
+READY = "tuiles_pretes"  # tuiles préparées par le jeu dans l'éditeur, le seul à savoir compresser les photos
 LIMIT = 2 * 1024 ** 3  # taille maximale d'un fichier de release GitHub
 
 
@@ -30,8 +32,21 @@ def reject(constant: str):
     raise ValueError(f"valeur {constant}, refusée par Godot")
 
 
+def ready_tile(data: Path, zone: str, name: str) -> Path | None:
+    """Dossier de la tuile préparée : déjà rangé dans une archive de données, ou cache à jour de ce PC."""
+    if (data / READY).is_dir():
+        folder = data / READY / name
+    else:
+        glb = data / zone / "export_texture" / f"{name}.glb"
+        if not glb.is_file():
+            return None
+        version = re.search(r"const VERSION := (\d+)", (ROOT / "jeu" / "tile_cache.gd").read_text(encoding="utf-8"))[1]
+        folder = data / "cache_godot" / f"{name}_{int(glb.stat().st_mtime)}_v{version}"
+    return folder if (folder / "pret.json").is_file() else None
+
+
 def collect(data: Path) -> list:
-    """Fichiers du paquet, relatifs à data. S'arrête si les données sont incomplètes ou illisibles."""
+    """Fichiers du paquet : (chemin, nom sous data/). S'arrête si les données sont incomplètes ou illisibles."""
     files, problems = [], []
     for pattern in [f"{zone}/{name}".lstrip("/") for zone in ZONES for name in ZONE_FILES] + SHARED_FILES:
         found = sorted(p.relative_to(data) for p in data.glob(pattern) if p.is_file())
@@ -39,20 +54,23 @@ def collect(data: Path) -> list:
             print(f"Absent : {pattern}")
             if pattern in REQUIRED:
                 problems.append(f"manquant : {pattern}")
-        files += found
+        files += [(data / file, file.as_posix()) for file in found]
     for zone in ZONES:
         manifest = data / zone / "tiles_offsets.json"
         if manifest.is_file():
             for name in json.loads(manifest.read_text(encoding="utf-8")):
-                tile = f"export_texture/{Path(name).stem.upper().replace('TILE', 'Tile')}.glb"
-                if not (data / zone / tile).is_file():
-                    problems.append(f"tuile non générée : {zone}/{tile}".replace(" /", " "))
-    for file in files:
+                tile = Path(name).stem.upper().replace("TILE", "Tile")
+                folder = ready_tile(data, zone, tile)
+                if folder is None:
+                    problems.append(f"{tile} : générer la tuile, puis lancer une fois le jeu dans Godot pour la préparer")
+                else:
+                    files += [(file, f"{READY}/{tile}/{file.name}") for file in sorted(folder.iterdir())]
+    for file, name in files:
         if file.suffix == ".json":
             try:
-                json.loads((data / file).read_text(encoding="utf-8"), parse_constant=reject)
+                json.loads(file.read_text(encoding="utf-8"), parse_constant=reject)
             except ValueError as error:
-                problems.append(f"{file.as_posix()} : {error}")
+                problems.append(f"{name} : {error}")
     if problems:
         raise SystemExit("Données à corriger avant de faire le paquet :\n  " + "\n  ".join(problems))
     return files
@@ -100,7 +118,7 @@ def export(godot: str, system: str, folder: Path) -> Path:
 
 
 def build_data(arguments) -> None:
-    pack(arguments.sortie / "donnees-jeu.zip", [(arguments.data / f, f.as_posix(), False) for f in collect(arguments.data)])
+    pack(arguments.sortie / "donnees-jeu.zip", [(file, name, False) for file, name in collect(arguments.data)])
 
 
 def build_game(arguments) -> None:
@@ -110,7 +128,7 @@ def build_game(arguments) -> None:
         entries = [(executable, f"{NAME}/{executable.name}", True)]
         for text in sorted((ROOT / "tools" / "paquet").glob("*.txt")):
             entries.append((text, f"{NAME}/{text.name}", False))
-        entries += [(arguments.data / f, f"{NAME}/data/{f.as_posix()}", False) for f in files]
+        entries += [(file, f"{NAME}/data/{name}", False) for file, name in files]
         pack(arguments.sortie / f"universe-lyon-{arguments.systeme}.zip", entries)
 
 
