@@ -194,6 +194,17 @@ class LevelingTest(unittest.TestCase):
         np.testing.assert_allclose(alone.z[near_edge], both.z[near_edge], atol=1e-3)
 
 
+class TexturedTest(unittest.TestCase):
+    def test_surface_type_survives_the_geometry_element(self):
+        import xml.etree.ElementTree as ET
+
+        import citygml
+        xml = "<m>" + "".join(
+            f"<{k}><lod2MultiSurface><MultiSurface><Polygon/></MultiSurface></lod2MultiSurface></{k}>"
+            for k in ("WallSurface", "RoofSurface", "GroundSurface")) + "</m>"
+        self.assertEqual([kind for _, kind in citygml._polygons(ET.fromstring(xml))], ["WallSurface", "RoofSurface"])
+
+
 class GlbTest(unittest.TestCase):
     def test_replace_images(self):
         """Les photos changent de taille sans décaler la géométrie rangée après elles."""
