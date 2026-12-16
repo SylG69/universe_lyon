@@ -174,6 +174,13 @@ class LevelingTest(unittest.TestCase):
         self.assertAlmostEqual(a.z[-1], b.z[0])
         self.assertAlmostEqual(a.z[-1], c.z[0])
 
+    def test_steep_street_has_no_step_at_crossings(self):
+        result = self.level(lambda x, y: 100 + 0.15 * x, [
+            self.street([(0, 50), (50, 50)]), self.street([(50, 50), (100, 50)]), self.street([(50, 50), (50, 0)])])
+        along = np.arange(10, 91, 2.0)
+        height = result.sample_mesh(along, np.full(along.size, 50.0))
+        self.assertLess(np.abs(np.diff(height, 2)).max(), 0.05)
+
     def test_neighbouring_tiles_share_their_edge(self):
         height = lambda x, y: 100 + 0.2 * np.sin(x) + 0.2 * np.cos(y)  # noqa: E731
         west, east = self.ground(height), self.ground(height, 50.0, 250.0)

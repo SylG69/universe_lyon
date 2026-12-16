@@ -125,8 +125,9 @@ def smooth_raster(z, pixel: float):
 
 def street_influence(profile, gx, gy):
     """
-    Retourne (zone de la grille, poids, altitude de la rue) ; None si la rue est ailleurs.
-    Le poids vaut 1 sur la chaussée et une maille autour, puis décroît sur BLEND mètres.
+    Retourne (zone de la grille, poids, priorité, altitude de la rue) ; None si la rue est ailleurs.
+    Le poids vaut 1 sur la chaussée et une maille autour, puis décroît sur BLEND mètres. La priorité départage
+    les rues d'un carrefour : sur l'axe de l'une, le bout des autres ne doit pas faire de marche.
     """
     section = profile.section
     step = terrain.TERRAIN_STEP
@@ -159,7 +160,7 @@ def street_influence(profile, gx, gy):
         distance[area] = np.where(closer, d, distance[area])
         abscissa[area] = np.where(closer, s + t, abscissa[area])
     weight = np.clip((reach - distance) / BLEND, 0.0, 1.0)
-    return (slice(r0, r1), slice(c0, c1)), weight, np.interp(abscissa, profile.along, profile.z)
+    return (slice(r0, r1), slice(c0, c1)), weight, 1.0 / (distance ** 2 + 0.1), np.interp(abscissa, profile.along, profile.z)
 
 
 def prepare(elevation, bodies, profiles):
@@ -190,11 +191,11 @@ def prepare(elevation, bodies, profiles):
         found = street_influence(profile, gx, gy)
         if found is None:
             continue
-        area, weight, height = found
+        area, weight, priority, height = found
         gap = np.abs(np.nan_to_num(height - raw[area], nan=np.inf))
         weight = weight * np.clip((WALL_HIGH - gap) / (WALL_HIGH - WALL_LOW), 0.0, 1.0)
-        total[area] += weight
-        weighted[area] += weight * height
+        total[area] += weight * priority
+        weighted[area] += weight * priority * height
         strongest[area] = np.maximum(strongest[area], weight)
     street = np.divide(weighted, total, out=np.zeros_like(z), where=total > 0)
     # Une rue ne doit ni combler la rivière, ni passer sous son niveau et se faire inonder
