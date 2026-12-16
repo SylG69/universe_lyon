@@ -51,6 +51,7 @@ La zone `ligne` n'est pas un rectangle : ses 68 tuiles bordent la voie ferrée e
 
 ```bash
 python tools/ign/fetch_rail.py
+python tools/rail/prepare_metro.py                       # métro : tunnels, stations, accès et passages (docs/TRANSPORTS.md)
 python tools/rail/prepare_voie.py                        # voie, quais et trains pour le jeu
 python tools/ign/fetch_ign_tiles.py --zone ligne
 python tools/blender/batch_textured_to_glb.py --zone ligne

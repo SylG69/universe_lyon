@@ -6,6 +6,7 @@ Lancement : python3 tools/rail/prepare_voie.py (nécessite numpy). Voir docs/FER
 """
 import json
 import sys
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -97,15 +98,20 @@ def crossing_offsets(s, raw, double_sections):
     return smooth(target, SWITCH), portions
 
 
+@lru_cache(maxsize=8)
+def relief(path: Path) -> tuple:
+    with np.load(path) as data:
+        return data["z"], float(data["x0"]), float(data["y0"]), float(data["dx"]), float(data["dy"])
+
+
 def ground(x: float, y: float) -> float:
     """Altitude du sol dans les tuiles téléchargées ; NaN si la tuile manque."""
     column, row = (int((v - o) // zones.TILE_SIZE) for v, o in zip((x, y), zones.GRID_ORIGIN))
     for zone in zones.ZONES.values():
         path = zone["data"] / "tuiles_mnt" / f"tile_x{column:02d}_y{row:02d}_mnt.npz"
         if path.is_file():
-            with np.load(path) as data:
-                return float(data["z"][round((y - float(data["y0"])) / float(data["dy"])),
-                                       round((x - float(data["x0"])) / float(data["dx"]))])
+            z, x0, y0, dx, dy = relief(path)
+            return float(z[round((y - y0) / dy), round((x - x0) / dx)])
     return float("nan")
 
 

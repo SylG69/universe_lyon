@@ -3,8 +3,8 @@ extends Node3D
 ## godot --path jeu                  jouer
 ## godot --path jeu -- --zone fleurieux    commencer à Fleurieux (lieux de City.STARTS)
 ## godot --path jeu -- --captures    enregistrer des vues dans data/rendus/
-## godot --path jeu -- --essai       parcours automatique de contrôle (essai.gd) ; avec --train, le train seulement
 ## --sans-lod, avec tout le reste : géométrie complète à toute distance, pour juger l'effet de la simplification
+## godot --path jeu -- --essai       parcours automatique de contrôle (essai.gd) ; avec --train ou --metro, une partie seulement
 
 
 var city := City.new()
@@ -14,6 +14,7 @@ var hud := Hud.new()
 var player := Player.new()
 var horizon := Horizon.new()
 var railway := Railway.new()
+var metro := Metro.new()
 var playing := false
 var character := ""
 var zone_name := "lyon"
@@ -80,6 +81,8 @@ func load_city() -> bool:
 	horizon.set_process(horizon.setup(city))
 	add_child(railway)
 	railway.set_process(railway.setup(city))
+	add_child(metro)
+	metro.set_process(metro.setup(city, railway))
 	await wait_for_city()
 	hud.loading.hide()
 	return true
@@ -110,8 +113,10 @@ func _process(_delta: float) -> void:
 	if not playing:
 		return
 	city.set_focus(player.global_position)
-	if railway.is_processing():
+	offer = metro.offer()
+	if offer.is_empty() and not metro.underground and railway.is_processing():
 		offer = railway.offer()
+	if railway.is_processing() or metro.is_processing():
 		hud.offer.text = offer.get("text", "")
 		hud.clock.text = Timetable.clock(railway.time)
 
@@ -139,6 +144,9 @@ func start_game(resume: bool) -> void:
 	player.fell_in_water.connect(hud.show_message.bind("Plouf ! Retour sur la berge."))
 	railway.player = player
 	railway.message.connect(hud.show_message)
+	metro.player = player
+	metro.message.connect(hud.show_message)
+	metro.underground_changed.connect(show_underground)
 	hud.resumed.connect(set_paused.bind(false))
 	hud.restarted.connect(func() -> void:
 		player.set_flying(false)
@@ -151,7 +159,8 @@ func start_game(resume: bool) -> void:
 		set_paused(false)
 	var timer := Timer.new()
 	timer.wait_time = 0.3
-	timer.timeout.connect(func() -> void: hud.street.text = city.street_at(player.global_position))
+	timer.timeout.connect(func() -> void:
+		hud.street.text = metro.place_name() if metro.underground else city.street_at(player.global_position))
 	add_child(timer)
 	timer.start()
 
@@ -174,13 +183,35 @@ func save_path() -> String:
 func go_to_start() -> void:
 	if railway.boarded:
 		railway.put_down(player.last_dry)
+	if metro.underground:
+		if player.vehicle:
+			player.leave_vehicle(player.last_dry)
+		metro.set_underground(false)
 	if not city.has_ground(city.zone.start, 5.0):
 		await load_around(city.zone.start)
 	player.place(ground_below(city.zone.start + Vector3.UP * 5), city.zone.start_yaw)
 
 
+## La ville est masquée sous terre : rien n'en est visible.
+func show_underground(under: bool) -> void:
+	for node: Node3D in [city, horizon, railway]:
+		node.visible = not under
+	ambiance.set_underground(under)
+	water.set_process(not under)
+	if under:
+		water.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+
+
 ## E : monter ou descendre. N : avancer l'heure jusqu'au prochain train ou au prochain arrêt.
 func use_transport(key: Key) -> void:
+	if metro.underground or offer.get("action", "") == "entrer":
+		var kiosk := metro.use(key, offer.get("action", ""))
+		if kiosk:
+			var front := metro.front_of(kiosk)
+			if not city.has_ground(front, 5.0):
+				await load_around(front)
+			metro.surface(kiosk, ground_below(front + Vector3.UP * 2))
+		return
 	match [key, offer.get("action", "")]:
 		[KEY_E, "monter"]:
 			railway.board()
