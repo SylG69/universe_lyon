@@ -6,12 +6,14 @@ Voir docs/PIPELINE.md.
 import json
 import os
 import sys
+from functools import lru_cache
 
 import bpy
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import import_buildings_geojson as buildings  # noqa: E402
+import leveling  # noqa: E402
 import roads  # noqa: E402
 import terrain  # noqa: E402
 
@@ -34,7 +36,8 @@ WATER_GEOJSON = os.path.join(DATA_DIR, "eau.geojson")
 Z_OFFSET = ZONE["z_offset"]
 
 # Les réglages des bâtiments (hauteur, UV, fondations) sont dans import_buildings_geojson.py,
-# ceux du terrain et de l'eau dans terrain.py, ceux des rues et des ponts dans roads.py
+# ceux du terrain et de l'eau dans terrain.py, du lissage et des chaussées dans leveling.py,
+# des rues et des ponts dans roads.py
 
 
 def load_features(path: str) -> list:
@@ -46,11 +49,12 @@ def load_features(path: str) -> list:
         return json.load(f)["features"]
 
 
-def elevation_of(filename: str):
+def raw_elevation_of(filename: str):
+    """MNT de l'IGN, sans retouche."""
     return terrain.load_elevation(os.path.join(INPUT_MNT_DIR, f"{os.path.splitext(filename)[0]}_mnt.npz"))
 
 
-def ground_at(manifest: dict, x: float, y: float) -> float:
+def ground_at(manifest: dict, elevation_of, x: float, y: float) -> float:
     """Altitude en un point quelconque de la zone (extrémités de ponts) ; NaN hors zone."""
     for filename, info in manifest.items():
         b = info["tile_bounds"]
@@ -60,9 +64,19 @@ def ground_at(manifest: dict, x: float, y: float) -> float:
     return float("nan")
 
 
-def load_water(manifest: dict) -> list:
-    """Plans d'eau de la zone avec leur niveau (voir terrain.water_bodies)."""
-    return terrain.water_bodies(load_features(WATER_GEOJSON), manifest, elevation_of, ZONE["plans_d_eau"])
+def load_ground(manifest: dict):
+    """Retourne (plans d'eau, rues, ponts, relief préparé de chaque tuile : voir leveling.py)."""
+    bodies = terrain.water_bodies(load_features(WATER_GEOJSON), manifest, raw_elevation_of, ZONE["plans_d_eau"])
+    streets, bridges = roads.load_sections(load_features(ROADS_GEOJSON))
+    profiles = leveling.street_profiles(streets, manifest, raw_elevation_of)
+
+    @lru_cache(maxsize=64)
+    def elevation_of(filename: str):
+        raw = raw_elevation_of(filename)
+        return leveling.prepare(raw, bodies, profiles) if raw else None
+
+    roads.set_bridge_heights(bridges, lambda x, y: ground_at(manifest, elevation_of, x, y))
+    return bodies, streets, bridges, elevation_of
 
 
 def create_buildings(filename: str, info: dict, tile_name: str, elevation, collection, select=None):
@@ -84,7 +98,7 @@ def create_buildings(filename: str, info: dict, tile_name: str, elevation, colle
     )
 
 
-def process_tile(filename: str, info: dict, bodies, streets, bridges) -> bool:
+def process_tile(filename: str, info: dict, bodies, streets, bridges, elevation_of) -> bool:
     """Génère une tuile. Retourne False si elle n'a ni terrain ni bâtiment."""
     stem = os.path.splitext(filename)[0]
     tile_name = "_".join(part.capitalize() for part in stem.split("_"))  # Tile_X24_Y38
@@ -120,16 +134,13 @@ def run_batch():
     with open(TILES_OFFSETS_JSON, encoding="utf-8") as f:
         manifest = json.load(f)
 
-    bodies = load_water(manifest)
-    streets, bridges = roads.load_sections(
-        load_features(ROADS_GEOJSON), lambda x, y: ground_at(manifest, x, y)
-    )
+    bodies, streets, bridges, elevation_of = load_ground(manifest)
     print(f"Niveau de l'eau : {[level for _, level, _ in bodies]}, {len(streets)} tronçons de rue, {len(bridges)} de pont.")
 
     done, empty, failures = 0, 0, []
     for filename, info in manifest.items():
         try:
-            if process_tile(filename, info, bodies, streets, bridges):
+            if process_tile(filename, info, bodies, streets, bridges, elevation_of):
                 done += 1
             else:
                 empty += 1

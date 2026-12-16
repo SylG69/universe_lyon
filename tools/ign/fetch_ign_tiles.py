@@ -2,10 +2,13 @@
 
 Produit les mêmes fichiers que tools/qgis/ : tuiles GeoJSON, tuiles MNT .npz, tiles_offsets.json,
 plus rues.geojson et eau.geojson pour toute la zone.
-Lancement : python3 tools/ign/fetch_ign_tiles.py [--zone fleurieux] (nécessite numpy). Voir docs/PIPELINE.md.
+Lancement : python3 tools/ign/fetch_ign_tiles.py [--zone fleurieux] [--manquantes] (nécessite numpy). Voir docs/PIPELINE.md.
+--manquantes : garde les reliefs et photos déjà téléchargés, pour reprendre après une coupure.
 """
+import http.client
 import json
 import math
+import os
 import sys
 import time
 import urllib.parse
@@ -36,7 +39,7 @@ def get(url: str, params: dict) -> bytes:
         try:
             with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(params)}", timeout=120) as response:
                 return response.read()
-        except OSError:  # coupure passagère, fréquente sur des centaines de requêtes
+        except (OSError, http.client.HTTPException):  # coupure passagère ou réponse tronquée, fréquentes
             if attempt == 3:
                 raise
             time.sleep(5 * (attempt + 1))
@@ -140,18 +143,24 @@ def main():
                 "features": features,
             }, ensure_ascii=False), encoding="utf-8")
 
-        x0, y1 = xmin - MARGIN, ymin + TILE_SIZE + MARGIN
-        z = fetch_mnt(x0, ymin - MARGIN, xmin + TILE_SIZE + MARGIN, y1)
-        np.savez_compressed(mnt_dir / f"{stem}_mnt.npz", z=z, x0=x0 + PIXEL / 2, y0=y1 - PIXEL / 2,
-                            dx=PIXEL, dy=-PIXEL)
-        (ortho_dir / f"{stem}.jpg").write_bytes(
-            fetch_ortho(xmin, ymin, xmin + TILE_SIZE, ymin + TILE_SIZE))
+        mnt_path, ortho_path = mnt_dir / f"{stem}_mnt.npz", ortho_dir / f"{stem}.jpg"
+        partial = DATA / "partiel.npz"  # renommé une fois complet : une coupure ne laisse pas de fichier tronqué
+        if not ("--manquantes" in sys.argv and mnt_path.exists()):
+            x0, y1 = xmin - MARGIN, ymin + TILE_SIZE + MARGIN
+            z = fetch_mnt(x0, ymin - MARGIN, xmin + TILE_SIZE + MARGIN, y1)
+            np.savez_compressed(partial, z=z, x0=x0 + PIXEL / 2, y0=y1 - PIXEL / 2, dx=PIXEL, dy=-PIXEL)
+            os.replace(partial, mnt_path)
+        if not ("--manquantes" in sys.argv and ortho_path.exists()):
+            partial.write_bytes(fetch_ortho(xmin, ymin, xmin + TILE_SIZE, ymin + TILE_SIZE))
+            os.replace(partial, ortho_path)
         manifest[f"{stem}.geojson"] = {
             "offset_x": xmin + TILE_SIZE / 2,
             "offset_y": ymin + TILE_SIZE / 2,
             "building_count": len(features),
             "tile_bounds": {"xmin": xmin, "ymin": ymin, "xmax": xmin + TILE_SIZE, "ymax": ymin + TILE_SIZE},
         }
+        with np.load(mnt_path) as saved:
+            z = saved["z"]
         print(f"[{stem}] {len(features)} bâtiments, sol de {np.nanmin(z):.1f} à {np.nanmax(z):.1f} m, "
               f"{np.isnan(z).mean():.1%} sans donnée")
     (DATA / "tiles_offsets.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")

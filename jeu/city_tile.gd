@@ -17,6 +17,7 @@ var cache: String
 var summary: Dictionary
 var streamer: Streamer
 var terrain_material: Callable
+var calculated_material: Callable  # nom du matériau -> matériau dessiné par un shader, ou null
 var root: Node3D
 var loaded := false
 var level := -1  # finesse voulue
@@ -48,6 +49,8 @@ func on_scene(scene: PackedScene) -> void:
 			if node.name == "Terrain":
 				target = terrain_material.call()
 				node.mesh.surface_set_material(i, target)
+			elif calculated_material.call(material.resource_name):
+				node.mesh.surface_set_material(i, calculated_material.call(material.resource_name))
 			else:
 				material.cull_mode = BaseMaterial3D.CULL_DISABLED  # les maquettes ont des murs à une seule face
 				material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC

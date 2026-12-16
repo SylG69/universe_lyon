@@ -4,6 +4,7 @@ extends Node3D
 ## godot --path jeu -- --zone fleurieux    commencer à Fleurieux (lieux de City.STARTS)
 ## godot --path jeu -- --captures    enregistrer des vues dans data/rendus/
 ## godot --path jeu -- --essai       parcours automatique de contrôle (essai.gd) ; avec --train, le train seulement
+## --sans-lod, avec tout le reste : géométrie complète à toute distance, pour juger l'effet de la simplification
 
 
 var city := City.new()
@@ -27,6 +28,8 @@ func _ready() -> void:
 			push_error("Zone inconnue : %s. Zones : %s" % [zone_name, ", ".join(City.STARTS.keys())])
 			get_tree().quit(1)
 			return
+	if "--sans-lod" in arguments:
+		get_viewport().mesh_lod_threshold = 0.0
 	city.zone = City.STARTS[zone_name]
 	player.city = city
 	add_child(ambiance)

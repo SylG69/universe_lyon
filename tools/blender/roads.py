@@ -63,8 +63,11 @@ def distance_to_line(point, line) -> float:
     return best
 
 
-def load_sections(features, ground):
-    """Retourne (rues au sol, ponts). Tunnels, projets et liaisons fictives sont écartés."""
+def load_sections(features):
+    """
+    Retourne (rues au sol, ponts). Tunnels, projets et liaisons fictives sont écartés.
+    Les ponts attendent encore leurs altitudes : voir set_bridge_heights.
+    """
     sections = []
     for feature in features:
         props = feature["properties"]
@@ -86,7 +89,6 @@ def load_sections(features, ground):
             for p in middle_points(s)
         )
     ]
-    set_bridge_heights(bridges, ground)
     return streets, bridges
 
 

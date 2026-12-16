@@ -13,6 +13,7 @@ godot --path jeu                             # jouer dans Lyon
 godot --path jeu -- --zone fleurieux         # commencer à Fleurieux, même monde
 godot --path jeu -- --essai                  # parcours automatique, data/rendus/jeu_essai_*.png, code 1 si échec
 godot --path jeu -- --captures               # vues fixes et images/s, data/rendus/jeu_*.png
+godot --path jeu -- --captures --sans-lod    # même chose sans simplification au loin, pour comparer
 ```
 
 Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
@@ -29,6 +30,8 @@ Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
 | `horizon.gd` | relief lointain autour des tuiles |
 | `track.gd`, `train.gd` | voie ferrée et rame, dessinées par le code |
 | `timetable.gd`, `railway.gd` | position des trains selon l'heure ; gares, montée, voyage, descente |
+| `facade.gdshader`, `toiture.gdshader` | murs et toits des immeubles, dessinés sans image ; mesures venant de `tools/blender/facades.py` |
+| `wall.gdshader`, `stone.gdshaderinc` | murs de monuments sans photo ; pierre calculée, partagée avec le sol |
 | `terrain.gdshader` | photo aérienne, grain de près, pierre sur les murs de quai |
 
 ## Règles

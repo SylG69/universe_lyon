@@ -8,6 +8,7 @@ import numpy as np
 from projection import cc46_to_lambert93
 
 GML = "{http://www.opengis.net/gml}"
+SURFACE_TYPES = ("WallSurface", "RoofSurface", "GroundSurface", "ClosureSurface", "OuterCeilingSurface", "OuterFloorSurface")
 IGNORED_SURFACES = ("GroundSurface",)
 
 
@@ -39,7 +40,7 @@ def _polygons(element, kind="", found=None):
     """Parcourt un objet en retenant le type de surface (mur, toit, sol) de chaque polygone."""
     found = [] if found is None else found
     name = _local(element.tag)
-    if name.endswith("Surface") and name not in ("MultiSurface", "CompositeSurface"):
+    if name in SURFACE_TYPES:  # pas « lod2MultiSurface », qui se trouve entre le mur et son polygone
         kind = name
     if name == "Polygon":
         if kind not in IGNORED_SURFACES:
