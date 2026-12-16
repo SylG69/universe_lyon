@@ -1,12 +1,30 @@
 # Voie ferrée Lyon – Fleurieux-sur-l'Arbresle
 
-Données de la ligne, prêtes pour l'étape « Transports ». Rien n'est encore construit en 3D.
+Données de la ligne et trains du jeu, de Saint-Paul à Fleurieux.
 
 ```bash
 python3 tools/ign/fetch_rail.py               # environ 1 minute, bibliothèque standard seule
 python3 tools/ign/fetch_rail.py --sans-sncf   # données IGN uniquement (Licence Ouverte)
 python3 tests/test_rail.py
+python3 tools/rail/prepare_voie.py            # écrit data/rail/voie.json, lu par le jeu
 ```
+
+## Dans le jeu
+
+- Les trains C19 du jour type circulent à l'heure de la fiche. L'horloge du jeu part de 8 h 02.
+- En gare : monter avec `E` quand les portes sont ouvertes, descendre de même. `N` avance l'heure jusqu'au prochain train, ou jusqu'au prochain arrêt une fois à bord. À bord, on peut marcher ; `V` change de vue.
+- La voie s'arrête 340 m après la halte de Fleurieux : on y descend, même dans un train pour L'Arbresle.
+- Les trains vers Saint-Paul prennent la voie de croisement là où elle existe. Les croisements calculés tombent bien sur les portions à deux voies.
+
+Choix faute de données : quais de 60 m, larges de 3 m ou occupant l'espace entre deux voies, placés côté gare ; couleurs de la rame ; portails, voûtes et tabliers de ponts. Gares représentées par leur quai : leurs bâtiments ne se visitent pas.
+
+| Fichier | Rôle |
+| --- | --- |
+| `jeu/track.gd` | voie, caténaire, ponts, tunnels |
+| `jeu/train.gd` | rame |
+| `jeu/timetable.gd` | position de chaque train selon l'heure |
+| `jeu/railway.gd` | gares, portes, voyage |
+| `jeu/horizon.gd` | relief lointain |
 
 ## Trajet
 
@@ -87,16 +105,9 @@ Source : Wikipédia. Les valeurs suivantes décrivent la famille Dualis et **ne 
 
 ## Relief et bâti manquants
 
-**Aucune gare de la ligne ne tombe dans la zone construite** (X 841500–842500, Y 6519000–6520000), et le tracé n'y entre jamais. Le heurtoir de Saint-Paul est à 149 m au nord de sa limite.
+Jusqu'à Fleurieux, le décor est couvert par les zones `lyon`, `ligne` et `fleurieux` ([PIPELINE.md](PIPELINE.md)), avec 150 m au moins de chaque côté de la voie. Au-delà, seul un relief lointain à 25 m est dessiné.
 
-| | Jusqu'à Fleurieux | Jusqu'à Sain-Bel |
-| --- | ---: | ---: |
-| Longueur à couvrir | 18,7 km, dont 17,0 km hors tunnel | 25,5 km |
-| Tuiles de 500 m traversées | 49 | 66 |
-| Tuiles avec environ 250 m de décor de chaque côté | 97 | 135 |
-
-- À l'ouest de X = 830000 (avant Fleurieux, vers `s` = 15 230), les numéros de tuiles deviennent négatifs : `GRID_ORIGIN` ne doit pas changer, vérifier que les outils l'acceptent.
-- Les maquettes texturées de la Métropole ne concernent pas Lentilly, Fleurieux, L'Arbresle et Sain-Bel, hors Métropole : seulement des bâtiments simples IGN.
+De Fleurieux à Sain-Bel (6,9 km), rien n'est construit. Les maquettes texturées de la Métropole ne concernent pas Lentilly, Fleurieux, L'Arbresle et Sain-Bel : seulement des bâtiments simples IGN.
 
 ## Ce qui manque
 

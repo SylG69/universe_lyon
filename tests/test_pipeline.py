@@ -81,8 +81,26 @@ class PipelineTest(unittest.TestCase):
                 zones.current(argv)
         folders = [zone["data"] for zone in zones.ZONES.values()]
         self.assertEqual(len(set(folders)), len(folders))
-        for zone in zones.ZONES.values():
-            self.assertFalse(any(value % 500 for value in zone["extent"]))
+        self.assertEqual(len(zones.extent_tiles(lyon["extent"])), 36)
+        with self.assertRaises(ValueError):
+            zones.extent_tiles((840000, 6519000, 843100, 6522000))
+
+    def test_rail_tiles(self):
+        # Voie droite vers l'ouest depuis la zone de Lyon, en tunnel entre 1 000 et 3 000 m
+        line = {"points": [[s, 840500.0 - s, 6520250.0, 0.0] for s in range(0, 5001, 10)],
+                "tunnels": [{"s_debut": 1000, "s_fin": 3000}]}
+        found = zones.rail_tiles(line)
+        self.assertEqual(len(set(found)), len(found))
+        self.assertFalse(set(found) & set(zones.extent_tiles(zones.ZONES["lyon"]["extent"])))
+        self.assertIn((19, 40), found)
+        self.assertNotIn((17, 40), found)  # x de 838500 à 839000 : sous terre
+        self.assertIn((11, 40), found)
+
+    def test_ford_is_at_ground_level(self):
+        properties = {"position_par_rapport_au_sol": "Gué ou radier", "largeur_de_chaussee": 3.0, "nature": "Chemin"}
+        section = roads.Section({"properties": properties, "geometry": {
+            "type": "LineString", "coordinates": [[X, Y, 10.0], [X + 10, Y, 10.0]]}})
+        self.assertEqual(section.level, 0)
 
     def test_each_pond_keeps_its_own_level(self):
         def pond(x0, persistance="Permanent"):

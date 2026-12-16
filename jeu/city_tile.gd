@@ -1,11 +1,13 @@
 class_name CityTile
 extends Node3D
-## Une tuile de 500 m : géométrie toujours présente, photos plus ou moins fines et collisions
+## Une tuile de 500 m : géométrie présente jusqu'à 4 km, photos plus ou moins fines et collisions
 ## selon la distance au joueur. Les demandes passent par Streamer, qui charge en arrière-plan.
 
 const NEAR := 90.0  # distance à la tuile en dessous de laquelle les photos sont en pleine finesse
 const MIDDLE := 600.0
 const HYSTERESIS := 60.0  # évite de charger et décharger sans cesse à la limite
+const LOAD := 4000.0  # au-delà, seul le relief lointain (horizon.gd) est dessiné
+const UNLOAD := 4600.0
 const GROUND := 130.0  # rayon des collisions
 const GROUND_MARGIN := 40.0
 
@@ -15,15 +17,12 @@ var cache: String
 var summary: Dictionary
 var streamer: Streamer
 var terrain_material: Callable
+var root: Node3D
 var loaded := false
 var level := -1  # finesse voulue
 var materials := {}  # numéro de photo: [matériaux]
 var shown := {}  # numéro de photo: finesse affichée
 var grounds := {}  # Vector2i: StaticBody3D
-
-
-func start() -> void:
-	streamer.request(cache + "/tuile.scn", self, "tuile", on_scene)
 
 
 func distance_to(point: Vector3) -> float:
@@ -38,7 +37,7 @@ func chunk_distance(key: Vector2i, point: Vector3) -> float:
 
 
 func on_scene(scene: PackedScene) -> void:
-	var root := scene.instantiate()
+	root = scene.instantiate()
 	for node: MeshInstance3D in root.get_children():
 		if node.name == "Water":
 			continue
@@ -67,9 +66,15 @@ func photo_count() -> int:
 
 ## fine : le budget de mémoire vidéo permet la pleine finesse.
 func update(point: Vector3, fine: bool) -> void:
-	if not loaded:
-		return
 	var distance := distance_to(point)
+	if distance > UNLOAD and loaded:
+		unload()
+	if not loaded:
+		if distance < LOAD:
+			streamer.request(cache + "/tuile.scn", self, "tuile", on_scene)
+		else:
+			streamer.cancel(self, "tuile")
+		return
 	var wanted := 2 if distance < NEAR and fine else 1 if distance < MIDDLE else 0
 	if wanted >= level or (level == 2 and not fine) or distance > (NEAR if level == 2 else MIDDLE) + HYSTERESIS:
 		level = wanted
@@ -87,6 +92,19 @@ func update(point: Vector3, fine: bool) -> void:
 		elif away > GROUND + GROUND_MARGIN and key in grounds:
 			grounds[key].queue_free()
 			grounds.erase(key)
+
+
+func unload() -> void:
+	for photo: int in materials:
+		streamer.cancel(self, "photo%d" % photo)
+	root.queue_free()
+	for body: StaticBody3D in grounds.values():
+		body.queue_free()
+	materials.clear()
+	shown.clear()
+	grounds.clear()
+	loaded = false
+	level = -1
 
 
 func show_photo(texture: Texture2D, photo: int, for_level: int) -> void:
@@ -119,5 +137,7 @@ func has_ground(point: Vector3, radius: float) -> bool:
 
 
 func is_settled(point: Vector3) -> bool:
+	if distance_to(point) >= LOAD:
+		return true
 	return loaded and level >= 0 and has_ground(point, GROUND - 1.0) and materials.keys().all(func(photo: int) -> bool:
 		return shown.get(photo, -1) == level)

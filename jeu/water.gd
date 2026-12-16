@@ -4,13 +4,14 @@ extends Node
 ## Ne marche que parce que toute l'eau de la zone est au même niveau.
 
 const WATER_LAYER := 2
+const FAR := 1500.0  # au-delà, l'eau reflète une image figée
 const REFLECTION_SCALE := 0.5  # part de la définition de l'écran
 
 var level := 0.0
 var material := ShaderMaterial.new()
 var viewport := SubViewport.new()
 var camera := Camera3D.new()
-var bounds: Array[AABB] = []
+var bounds := {}  # maillage d'eau: AABB
 
 
 func setup(environment: Environment) -> void:
@@ -34,7 +35,8 @@ func add_mesh(mesh: MeshInstance3D) -> void:
 	mesh.layers = WATER_LAYER
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	level = mesh.global_position.y + mesh.get_aabb().position.y
-	bounds.append(mesh.global_transform * mesh.get_aabb())
+	bounds[mesh] = mesh.global_transform * mesh.get_aabb()
+	mesh.tree_exiting.connect(func() -> void: bounds.erase(mesh))
 
 
 func make_waves() -> NoiseTexture2D:
@@ -58,7 +60,8 @@ func _process(_delta: float) -> void:
 	if source == null:
 		return
 	var planes := source.get_frustum()
-	var visible := bounds.any(func(box: AABB) -> bool: return in_frustum(box, planes))
+	var visible := bounds.values().any(func(box: AABB) -> bool:
+		return box.grow(FAR).has_point(source.global_position) and in_frustum(box, planes))
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if visible else SubViewport.UPDATE_DISABLED
 	if not visible:
 		return

@@ -1,21 +1,20 @@
 class_name City
 extends Node3D
-## La ville : tuiles chargées autour du joueur, noms de rues et limites de la zone.
+## La ville : tuiles chargées autour du joueur, noms de rues et bords du monde construit.
 
-# Mêmes zones que tools/zones.py ; leur étendue est lue dans tiles_offsets.json.
-# origin : point de Lambert 93 placé à l'origine du jeu.
-# unified_water : toute l'eau est au même niveau, ce qu'exigent les reflets de water.gd.
-const ZONES := {
-	"lyon": {
-		"origin": Vector2(842000, 6519500), "z_offset": 160.0,
-		"data": "", "unified_water": true,
-		"start": Vector3(152, 10, 90), "start_yaw": 0.7,  # pont Bonaparte, face à la cathédrale
-	},
-	"fleurieux": {
-		"origin": Vector2(828500, 6528000), "z_offset": 240.0,
-		"data": "/zones/fleurieux", "unified_water": false,
-		"start": Vector3(-285, 130, 400), "start_yaw": 0.0,  # près de la mairie
-	},
+const ORIGIN := Vector2(842000, 6519500)  # point de Lambert 93 placé à l'origine du jeu
+const ALTITUDE := 160.0
+const TILE := 500.0
+# Les zones de tools/zones.py, réunies en un seul monde. z_offset : altitude retirée à leurs tuiles.
+# mirror : eau à un seul niveau, reflétée par water.gd.
+const SOURCES := [
+	{"data": "", "z_offset": 160.0, "mirror": true},
+	{"data": "/zones/ligne", "z_offset": 160.0, "mirror": false},
+	{"data": "/zones/fleurieux", "z_offset": 240.0, "mirror": false},
+]
+const STARTS := {
+	"lyon": {"start": Vector3(152, 10, 90), "start_yaw": 0.7},  # pont Bonaparte, face à la cathédrale
+	"fleurieux": {"start": Vector3(-13785, 210, -8100), "start_yaw": 0.0},  # près de la mairie
 }
 const STREET_MAX_DISTANCE := 30.0
 const FINE_PHOTOS := 170  # planches de 11 Mo en pleine finesse au plus, soit 1,9 Go de mémoire vidéo
@@ -24,12 +23,14 @@ const BRIDGE_JOIN_RADIUS := 12.0  # collisions nécessaires pour mesurer le creu
 const BRIDGE_SIDEWALKS := 5.0  # trottoirs, ajoutés à la largeur de chaussée des ponts
 
 var data_dir := ProjectSettings.globalize_path("res://").path_join("../data").simplify_path()
-var zone: Dictionary = ZONES.lyon
+var zone: Dictionary = STARTS.lyon
 var tiles: Array[CityTile] = []
 var streamer := Streamer.new()
-var limits := Rect2()  # x et z du monde couverts par les tuiles
+var grid := {}  # case de 500 m: CityTile
+var limits := Rect2()  # rectangle contenant toutes les tuiles ; voir covers pour les trous
 var since_update := 0.0
 var streets: Array = []  # [nom, PackedVector3Array]
+var streets_by_cell := {}  # case de 500 m: rues à portée
 var bridges: Array = []  # [PackedVector3Array, largeur]
 var bridge_ends: Array = []  # [extrémité, direction vers la rive, largeur], à raccorder
 var grain := make_grain()
@@ -39,40 +40,51 @@ func _ready() -> void:
 	add_child(streamer)
 
 
-func zone_dir() -> String:
-	return data_dir + zone.data
+## Case de la grille de tuiles contenant un point.
+static func cell_at(point: Vector3) -> Vector2i:
+	return Vector2i(floori(point.x / TILE), floori(point.z / TILE))
 
 
-## Retourne {chemin du .glb: informations} pour les tuiles générées de la zone.
+## Faux là où aucune tuile n'a été générée.
+func covers(point: Vector3) -> bool:
+	return cell_at(point) in grid
+
+
+func read_json(path: String) -> Variant:
+	return JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+
+
+## Retourne {chemin du .glb: informations} pour les tuiles générées.
 func find_tiles() -> Dictionary:
-	var text := FileAccess.get_file_as_string(zone_dir() + "/tiles_offsets.json")
-	var manifest: Dictionary = JSON.parse_string(text) if text else {}
 	var found := {}
-	for filename: String in manifest:
-		var path := "%s/export_texture/%s.glb" % [zone_dir(), filename.get_basename().to_upper().replace("TILE", "Tile")]
-		if FileAccess.file_exists(path):
-			found[path] = manifest[filename]
+	for source: Dictionary in SOURCES:
+		var manifest: Variant = read_json(data_dir + source.data + "/tiles_offsets.json")
+		for filename: String in manifest if manifest else {}:
+			var path := "%s/export_texture/%s.glb" % [data_dir + source.data, filename.get_basename().to_upper().replace("TILE", "Tile")]
+			if FileAccess.file_exists(path):
+				found[path] = manifest[filename].merged(source)
 	return found
 
 
 func to_local_position(x: float, y: float, altitude := NAN) -> Vector3:
-	var height: float = 0.0 if is_nan(altitude) else altitude - zone.z_offset
-	return Vector3(x - zone.origin.x, height, zone.origin.y - y)
+	var height: float = 0.0 if is_nan(altitude) else altitude - ALTITUDE
+	return Vector3(x - ORIGIN.x, height, ORIGIN.y - y)
 
 
-func add_tile(path: String, info: Dictionary) -> void:
+func add_tile(path: String, info: Dictionary) -> CityTile:
 	var tile := CityTile.new()
 	tile.cache = TileCache.folder(data_dir, path)
 	tile.summary = TileCache.read(tile.cache)
 	tile.streamer = streamer
 	tile.terrain_material = terrain_material
-	tile.position = to_local_position(info.offset_x, info.offset_y)
+	tile.position = to_local_position(info.offset_x, info.offset_y, info.z_offset)
+	grid[cell_at(tile.position)] = tile
 	tiles.append(tile)
 	add_child(tile)
 	var area := Rect2(tile.position.x - TileCache.HALF_TILE, tile.position.z - TileCache.HALF_TILE,
 		2 * TileCache.HALF_TILE, 2 * TileCache.HALF_TILE)
 	limits = limits.merge(area) if tiles.size() > 1 else area
-	tile.start()
+	return tile
 
 
 ## Point autour duquel charger : le joueur ou la caméra libre.
@@ -105,7 +117,15 @@ func refresh() -> void:
 
 ## Faux aussi là où aucune tuile n'a été générée : le joueur y resterait figé plutôt que de tomber.
 func has_ground(point: Vector3, radius: float) -> bool:
-	return tiles.any(func(tile: CityTile) -> bool: return tile.distance_to(point) == 0.0) and tiles.all(func(tile: CityTile) -> bool: return tile.has_ground(point, radius))
+	var center := cell_at(point)
+	if center not in grid:
+		return false
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			var tile: CityTile = grid.get(center + Vector2i(x, z))
+			if tile and not tile.has_ground(point, radius):
+				return false
+	return true
 
 
 ## Part de ce qui doit être chargé avant de jouer : tout, à la finesse voulue ici.
@@ -144,24 +164,22 @@ func add_collision(node: MeshInstance3D) -> void:
 	node.add_child(body)
 
 
-## Murs invisibles au bord de la zone : au-delà, il n'y a pas de sol.
-func add_limits() -> void:
-	var body := StaticBody3D.new()
-	var inside := limits.grow(-1.0)
-	for plane: Plane in [Plane(Vector3.RIGHT, inside.position.x), Plane(Vector3.LEFT, -inside.end.x),
-			Plane(Vector3.BACK, inside.position.y), Plane(Vector3.FORWARD, -inside.end.y)]:
-		var shape := WorldBoundaryShape3D.new()
-		shape.plane = plane
-		var collision := CollisionShape3D.new()
-		collision.shape = shape
-		body.add_child(collision)
-	add_child(body)
-
-
 func load_streets() -> void:
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(zone_dir() + "/rues.geojson"))
-	if data == null:
-		return
+	for source: Dictionary in SOURCES:
+		var data: Variant = read_json(data_dir + source.data + "/rues.geojson")
+		if data:
+			add_streets(data)
+	for street: Array in streets:
+		for p: Vector3 in street[1]:
+			for dx: float in [-STREET_MAX_DISTANCE, STREET_MAX_DISTANCE]:
+				for dz: float in [-STREET_MAX_DISTANCE, STREET_MAX_DISTANCE]:
+					var cell := cell_at(p + Vector3(dx, 0, dz))
+					var list: Array = streets_by_cell.get_or_add(cell, [])
+					if list.is_empty() or not is_same(list[-1], street):
+						list.append(street)
+
+
+func add_streets(data: Dictionary) -> void:
 	for feature: Dictionary in data.features:
 		if feature.geometry.type != "LineString":
 			continue
@@ -185,7 +203,7 @@ func find_bridge_ends() -> void:
 			var tip: Vector3 = end[0]
 			var continues := bridges.any(func(other: Array) -> bool:
 				return other != bridge and (other[0][0].distance_to(tip) < 1.0 or other[0][-1].distance_to(tip) < 1.0))
-			if not continues and limits.grow(-BRIDGE_JOIN_RADIUS).has_point(Vector2(tip.x, tip.z)):
+			if not continues and covers(tip) and tip != end[1]:
 				bridge_ends.append([tip, Vector3(tip.x - end[1].x, 0, tip.z - end[1].z).normalized(), bridge[1]])
 
 
@@ -252,7 +270,7 @@ func street_at(point: Vector3) -> String:
 	var best := STREET_MAX_DISTANCE
 	var found := ""
 	var p := Vector2(point.x, point.z)
-	for street: Array in streets:
+	for street: Array in streets_by_cell.get(cell_at(point), []):
 		var line: PackedVector3Array = street[1]
 		for i in line.size() - 1:
 			var near := Geometry2D.get_closest_point_to_segment(

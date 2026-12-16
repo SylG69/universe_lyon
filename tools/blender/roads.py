@@ -36,7 +36,8 @@ class Section:
         self.is_path = props["nature"] in PATH_NATURES
         width = float(props["largeur_de_chaussee"] or 0.0)
         self.width = width or DEFAULT_WIDTHS.get(props["nature"], DEFAULT_ROAD_WIDTH)
-        self.level = int(props["position_par_rapport_au_sol"] or 0)
+        level = props["position_par_rapport_au_sol"] or "0"
+        self.level = int(level) if level.lstrip("-").isdigit() else 0  # « Gué ou radier » : au niveau du sol
         self.material = MAT_PATH if self.is_path else MAT_ROAD
         self.lift = PATH_LIFT if self.is_path else ROAD_LIFT
         self.nodes = [node_key(self.points[0]), node_key(self.points[-1])]

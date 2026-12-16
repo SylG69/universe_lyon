@@ -1,6 +1,6 @@
 ---
 name: rendu-godot
-description: Lancer et modifier le jeu Godot 4 (dossier jeu/) - balade, personnages animés, eau et reflets, collisions, zones, captures, parcours d'essai, images par seconde. À utiliser pour tout travail dans Godot, et pour vérifier une tuile générée.
+description: Lancer et modifier le jeu Godot 4 (dossier jeu/) - balade, personnages animés, eau et reflets, collisions, trains et gares, captures, parcours d'essai, images par seconde. À utiliser pour tout travail dans Godot, et pour vérifier une tuile générée.
 ---
 
 # Jeu Godot 4
@@ -10,7 +10,7 @@ Godot 4.8, Forward+, Jolt. Projet : `jeu/`. Les tuiles et personnages sont lus d
 ```bash
 godot --headless --path jeu --import         # après un clone ou l'ajout d'un class_name
 godot --path jeu                             # jouer dans Lyon
-godot --path jeu -- --zone fleurieux         # autre zone
+godot --path jeu -- --zone fleurieux         # commencer à Fleurieux, même monde
 godot --path jeu -- --essai                  # parcours automatique, data/rendus/jeu_essai_*.png, code 1 si échec
 godot --path jeu -- --captures               # vues fixes et images/s, data/rendus/jeu_*.png
 ```
@@ -20,20 +20,24 @@ Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
 | Fichier | Rôle |
 | --- | --- |
 | `main.gd` | chargement, partie, sauvegarde, pause |
-| `city.gd` | zones, suivi du joueur, rues, raccords de pont |
+| `city.gd` | réunion des zones en un monde, suivi du joueur, rues, raccords de pont |
 | `tile_cache.gd` | prépare chaque `.glb` une fois dans `data/cache_godot/` (photos en 3 finesses, sols par carrés de 100 m) |
 | `city_tile.gd` | une tuile : finesse des photos et collisions selon la distance (seuils en tête) |
 | `streamer.gd` | file de chargement en arrière-plan |
 | `player.gd`, `character.gd` | déplacements et caméra ; modèle et animation calculée |
 | `water.gd`, `water.gdshader` | reflets par caméra symétrique |
+| `horizon.gd` | relief lointain autour des tuiles |
+| `track.gd`, `train.gd` | voie ferrée et rame, dessinées par le code |
+| `timetable.gd`, `railway.gd` | position des trains selon l'heure ; gares, montée, voyage, descente |
 | `terrain.gdshader` | photo aérienne, grain de près, pierre sur les murs de quai |
 
 ## Règles
 
-- Nord = -Z, Est = +X. Les zones de `City.ZONES` doivent suivre `tools/zones.py` (emprise, `z_offset`).
-- Les reflets supposent **un seul niveau d'eau** (`unified_water`).
+- Nord = -Z, Est = +X. Origine du jeu : Lambert 93 (842000, 6519500), altitude 160 m. `City.SOURCES` doit suivre `tools/zones.py` (dossier, `z_offset`).
+- Les reflets supposent **un seul niveau d'eau** : seule la zone de Lyon est reflétée (`mirror`).
 - Le terrain doit garder ses faces arrière masquées : la caméra des reflets regarde à travers.
-- La géométrie de toutes les tuiles reste chargée ; seules les photos et les collisions suivent le joueur.
+- La géométrie est chargée jusqu'à 4 km ; photos fines et collisions suivent le joueur.
+- Un train est une fonction de l'heure (`Timetable.locate`) : avancer `railway.time` suffit à tout déplacer.
 - Pas de sol hors de 130 m : avant de déplacer le joueur au loin, `await main.load_around(point)`.
 - Ne rien installer de lourd en une image : passer par `streamer.request`, qui étale le travail.
 - Changer le format du cache : augmenter `TileCache.VERSION`.

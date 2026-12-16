@@ -119,6 +119,7 @@ Les points cochés sont décidés, les autres restent à trancher plus tard.
 2. [ ] **Transports** : voiture, train, métro, tramway.
    - Les gares, stations de métro et arrêts de tramway doivent être fonctionnels (y entrer, attendre, monter, descendre).
    - Bus : plus tard.
+   - Commencé : train entre Saint-Paul et Fleurieux, gares intermédiaires comprises ([FERROVIAIRE.md](FERROVIAIRE.md)).
 3. [ ] **Quêtes** : missions, PNJ, police, pompiers.
 4. [ ] **Éditeur de personnage** : genre (homme, femme et autres genres, de façon inclusive), habits, coupe de cheveux, etc.
 
