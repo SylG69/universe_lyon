@@ -132,22 +132,26 @@ blender --background --python tools/blender/batch_terrain_and_buildings_to_glb.p
 
 #### Version texturée (vraies façades)
 
-[`tools/blender/batch_textured_to_glb.py`](../tools/blender/batch_textured_to_glb.py) remplace les volumes simples par les maquettes 3D 2018 de la Métropole de Lyon (Licence Ouverte) : photos de façades, toits réels, ponts et monuments détaillés. La photo aérienne IGN est drapée sur le relief. Sortie : `data/export_texture/`.
+[`tools/blender/batch_textured_to_glb.py`](../tools/blender/batch_textured_to_glb.py) remplace les volumes simples par les maquettes 3D 2018 de la Métropole de Lyon (Licence Ouverte) : volumes et toits réels, ponts et monuments détaillés avec leurs photos. La photo aérienne IGN est drapée sur le relief. Sortie : `data/export_texture/`.
 
 - Télécharger d'abord les archives `LYON_<n>EME_2018.zip` des arrondissements couverts dans `data/sources/` (environ 3 Go chacune).
 - Les maquettes sont en CC46 : conversion par [`projection.py`](../tools/blender/projection.py).
 - Les photos sont regroupées en planches de 4096 px : avec une photo par immeuble, Godot perdait des bâtiments et tombait à 3 images/s.
 - Les bâtiments de la BD TOPO absents des maquettes sont ajoutés en volumes simples (objet `_Complement_Buildings`).
+- **Immeubles** : façades et toitures calculées ([`facades.py`](../tools/blender/facades.py)), sans photo. Le maillage porte des mesures en mètres ; `jeu/facade.gdshader` et `jeu/toiture.gdshader` dessinent étages, fenêtres, volets, boutiques et tuiles calés sur chaque mur. Teintes lyonnaises tirées de l'identifiant de l'immeuble, donc stables. Murs mitoyens aveugles. Aucun fichier externe.
+- **Monuments et ponts** : photos de la Métropole conservées.
+- `--photos` : photos d'avion aussi sur les immeubles. Elles sont prises en biais et un toit voisin cache souvent le mur : [`masking.py`](../tools/blender/masking.py) calcule la direction de l'appareil et repeint les parties cachées.
+- Photos trop étirées (moins de 1 pixel par mètre) : remplacées par la pierre calculée de `jeu/wall.gdshader`. Le total est affiché en fin de lot.
 - `--manquantes` ne génère que les tuiles absentes, pour reprendre un lot interrompu.
 - Affichage, jeu et captures : [`jeu/`](../jeu/).
 
 #### Chargement dans le jeu
 
-Toute la ville ne tient pas en mémoire vidéo : une tuile dense pèse jusqu'à 800 Mo de photos. Au premier lancement, le jeu prépare chaque tuile dans `data/cache_godot/`, puis charge en arrière-plan selon la distance au joueur :
+Toute la ville ne tient pas en mémoire vidéo : avec `--photos`, une tuile dense pèse jusqu'à 800 Mo de photos. Au premier lancement, le jeu prépare chaque tuile dans `data/cache_godot/`, puis charge en arrière-plan selon la distance au joueur :
 
 | Élément | Présent |
 | --- | --- |
-| Géométrie, simplifiée automatiquement au loin | jusqu'à 4 km ; au-delà, relief lointain seul |
+| Géométrie, simplifiée automatiquement au loin sauf façades calculées | jusqu'à 4 km ; au-delà, relief lointain seul |
 | Photos en pleine finesse | tuiles à moins de 90 m |
 | Photos au quart, puis au huitième | jusqu'à 600 m, puis au-delà |
 | Collisions, par carrés de 100 m | à moins de 130 m |
@@ -156,8 +160,9 @@ Les distances sont en tête de `jeu/city_tile.gd`. `FINE_PHOTOS`, dans `jeu/city
 
 Limites de la version texturée :
 
-- photos prises d'avion en 2018 : floues à hauteur d'homme, surtout au rez-de-chaussée ;
-- ombres et voitures imprimées dans les photos, arbres aplatis au sol ;
+- façades d'immeubles plausibles mais inventées : fenêtres, commerces et couleurs ne sont pas ceux de la vraie rue ;
+- fenêtres dessinées à plat, sans relief ;
+- ombres et voitures imprimées dans la photo du sol, arbres aplatis ;
 - murs des quais étirés, car la photo aérienne ne voit pas les parois verticales ;
 - le bord nord de la zone peut toucher le 1er arrondissement, non téléchargé.
 

@@ -22,6 +22,8 @@ La version texturée demande les archives de la Métropole (voir le skill `donne
 - `terrain.py` : sol, lit et plan d'eau. `roads.py` : rues et ponts simples.
 - `import_buildings_geojson.py` : volumes extrudés BD TOPO.
 - `personnages.py` : personnages habillés et articulés (données MakeHuman, CC0), une recette par personnage dans `PERSONNAGES`.
+- `facades.py` : façades et toitures calculées, partagées par les maquettes et la BD TOPO. Le contrat avec les shaders du jeu est en tête du fichier.
+- `masking.py` : murs mitoyens ; avec `--photos`, efface les toits voisins imprimés sur les façades.
 - `citygml.py` : lecture des maquettes. `batch_textured_to_glb.py` : assemblage texturé.
 
 ## Règles

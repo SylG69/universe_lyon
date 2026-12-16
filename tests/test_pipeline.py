@@ -202,6 +202,8 @@ class LevelingTest(unittest.TestCase):
 
 
 class TexturedTest(unittest.TestCase):
+    WALL = np.array([[0, 0, 0], [10, 0, 0], [10, 0, 5], [0, 0, 5]], dtype=float)
+
     def test_surface_type_survives_the_geometry_element(self):
         import xml.etree.ElementTree as ET
 
@@ -210,6 +212,127 @@ class TexturedTest(unittest.TestCase):
             f"<{k}><lod2MultiSurface><MultiSurface><Polygon/></MultiSurface></lod2MultiSurface></{k}>"
             for k in ("WallSurface", "RoofSurface", "GroundSurface")) + "</m>"
         self.assertEqual([kind for _, kind in citygml._polygons(ET.fromstring(xml))], ["WallSurface", "RoofSurface"])
+
+    def test_streaked_photo_is_detected(self):
+        import batch_textured_to_glb as textured
+        good = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], dtype=float)
+        self.assertFalse(textured.is_streaked(self.WALL, good, (200, 100)))
+        self.assertTrue(textured.is_streaked(self.WALL, good * (1, 0.01), (200, 100)))
+        self.assertFalse(textured.is_streaked(self.WALL / 10, good * (1, 0.01), (200, 100)))
+
+    def test_surface_without_type_uses_its_slope(self):
+        import batch_textured_to_glb as textured
+        floor = self.WALL[:, [0, 2, 1]]
+        self.assertFalse(textured.is_roof(self.WALL, ""))
+        self.assertTrue(textured.is_roof(floor, ""))
+        self.assertFalse(textured.is_roof(floor, "WallSurface"))
+
+    def oblique_photo(self, ring):
+        """Photo prise d'avion depuis le sud, à 45 degrés, sans redressement : 20 pixels par mètre."""
+        right, up = np.array([1, 0, 0]), np.array([0, 1, 1]) / np.sqrt(2)
+        pixels = np.column_stack([ring @ right, ring @ up]) * 20
+        return (pixels - pixels.min(axis=0) + 10) / (400, 400)
+
+    def test_camera_direction_is_read_from_the_photo(self):
+        import masking
+        uv = self.oblique_photo(self.WALL)
+        np.testing.assert_allclose(
+            masking.camera_direction(self.WALL, uv, (400, 400)), np.array([0, -1, 1]) / np.sqrt(2), atol=1e-6)
+        flat = self.WALL[:, [0, 2]] / 10  # photo redressée, prise du sol
+        self.assertIsNone(masking.camera_direction(self.WALL, flat, (400, 400)))
+
+    def test_neighbour_is_erased_from_the_photo(self):
+        from types import SimpleNamespace
+
+        import masking
+        # Toit plat à 4 m de haut, 2 m devant la moitié gauche du mur : il cache jusqu'à 2 m de haut
+        roof = np.array([[-5, -9, 4], [5, -9, 4], [5, -2, 4], [-5, -2, 4]], dtype=float)
+        around = masking.Surroundings([SimpleNamespace(
+            center=roof.mean(axis=0), polygons=[(None, [roof], None, "RoofSurface"), (None, [self.WALL], None, "WallSurface")])])
+        uv = self.oblique_photo(self.WALL)
+        visible, patch = around.inspect(self.WALL, uv, (400, 400))
+        self.assertAlmostEqual(visible, 0.8, delta=0.08)
+
+        pixels = np.full((400, 400, 4), (0.8, 0.8, 0.7, 1.0), dtype=np.float32)
+        row, left, right = int((uv[0, 1] + 0.02) * 400), int((uv[0, 0] + 0.1) * 400), int((uv[1, 0] - 0.1) * 400)
+        pixels[row, [left, right]] = (0.7, 0.2, 0.1, 1.0)  # tuile à gauche, porte à droite
+        patch.erase(pixels)
+        np.testing.assert_allclose(pixels[row, left], (0.8, 0.8, 0.7, 1.0), atol=1e-5)
+        np.testing.assert_allclose(pixels[row, right], (0.7, 0.2, 0.1, 1.0), atol=1e-5)
+
+        hidden = masking.Surroundings([SimpleNamespace(
+            center=roof.mean(axis=0), polygons=[(None, [roof * (9, 1, 2)], None, "RoofSurface")])])
+        self.assertEqual(hidden.inspect(self.WALL, uv, (400, 400))[0], 0.0)
+
+
+class FacadesTest(unittest.TestCase):
+    WALL = TexturedTest.WALL  # 10 m de long, 5 m de haut
+
+    def test_windows_fit_the_real_wall(self):
+        import facades
+        for length, height in ((10, 5), (23.7, 18.2), (3, 3), (7.3, 60)):
+            floors, bay, storey = facades.wall_grid(length, height)
+            self.assertAlmostEqual(length / bay, round(length / bay))
+            self.assertAlmostEqual((floors - 1 + facades.GROUND_STOREY) * storey, height)
+            self.assertTrue(2 < bay < 4.4 and 2 < storey < 4.2, (bay, storey))
+        self.assertEqual(facades.wall_grid(1.0, 12)[:2], (0, 0.0))
+
+    def test_wall_is_measured_in_metres_from_the_ground(self):
+        import facades
+        gable = np.vstack([self.WALL, [[0, 0, 5]]])
+        gable[2:] = [10, 0, 5], [5, 0, 9], [0, 0, 5]
+        uv, (bay, eave) = facades.wall_layout(gable, gable, -1.0)
+        np.testing.assert_allclose(sorted(uv[:, 0]), [0, 0, 5, 10, 10])
+        self.assertEqual((uv[:, 1].min(), uv[:, 1].max()), (1, 10))
+        self.assertEqual(eave, 6)  # bas du toit, pas pointe du pignon
+        self.assertAlmostEqual(bay, 10 / 3)
+        self.assertEqual(facades.wall_layout(gable, gable, 0.0, blind=True)[1], (0.0, 5))
+
+    def test_roof_rows_follow_the_slope(self):
+        import facades
+        roof = np.array([[0, 0, 5], [10, 0, 5], [10, 4, 8], [0, 4, 8]], dtype=float)
+        uv = facades.roof_layout(roof, roof)
+        self.assertAlmostEqual(np.ptp(uv[:, 0]), 10)
+        self.assertAlmostEqual(np.ptp(uv[:, 1]), 5)
+        self.assertGreater(uv[2, 1], uv[1, 1])
+        style = facades.style_of("immeuble")
+        self.assertEqual(style, facades.style_of("immeuble"))
+        self.assertEqual(facades.roof_kind(style, 0), facades.TERRACE)
+        self.assertEqual(facades.roof_kind(style, facades.slope_of(roof)), style.tile_kind)
+
+    def test_wall_never_gets_the_roof_material(self):
+        import facades
+        mesh = facades.FacadeMesh()
+        style = facades.style_of("a")
+        mesh.add_wall([self.WALL], style, 0.0)
+        mesh.add_roof([self.WALL[:, [0, 2, 1]] + (0, 0, 5)], style)
+        obj = mesh.create("Immeuble", bpy.context.scene.collection)
+        for polygon in obj.data.polygons:
+            expected = facades.WALL_MATERIAL if abs(polygon.normal.z) < 0.5 else facades.ROOF_MATERIAL
+            self.assertEqual(obj.data.materials[polygon.material_index].name, expected)
+
+    def test_measures_survive_the_export(self):
+        import facades
+        mesh = facades.FacadeMesh()
+        mesh.add_wall([self.WALL], facades.style_of("a"), 0.0)
+        obj = mesh.create("Export", bpy.context.scene.collection)
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "a.glb")
+            buildings.export_objects_glb([obj], path)
+            with open(path, "rb") as f:
+                f.seek(12)
+                primitive = json.loads(f.read(struct.unpack("<II", f.read(8))[0]))["meshes"][0]["primitives"][0]
+        self.assertTrue({"TEXCOORD_0", "TEXCOORD_1", "COLOR_0"} <= set(primitive["attributes"]))
+
+    def test_a_block_is_split_into_buildings(self):
+        import facades
+
+        def house(x, z):
+            roof = np.array([[x, 0, z], [x + 10, 0, z], [x + 10, 10, z], [x, 10, z]], dtype=float)
+            wall = np.array([[x, 0, 0], [x + 10, 0, 0], [x + 10, 0, z], [x, 0, z]], dtype=float)
+            return [(roof, True), (wall, False)]
+
+        self.assertEqual(facades.split_buildings(house(0, 12) + house(10, 15)), [0, 0, 1, 1])
 
 
 class GlbTest(unittest.TestCase):

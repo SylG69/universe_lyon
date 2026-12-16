@@ -1,8 +1,11 @@
-"""Génère un .glb par tuile avec façades, toits, ponts et monuments réels (maquettes 3D 2018).
+"""Génère un .glb par tuile avec les volumes, ponts et monuments réels (maquettes 3D 2018).
+
+Immeubles : façades et toitures calculées (facades.py). Monuments et ponts : leurs photos.
 
 Nécessite data/ rempli par tools/ign/ et les archives LYON_*_2018.zip dans data/sources/.
 Zone sans maquettes (tools/zones.py) : volumes simples et ponts de la BD TOPO, sous la même photo aérienne.
 Lancement : blender --background --python tools/blender/batch_textured_to_glb.py [-- --zone fleurieux] [--manquantes]
+--photos : photos d'avion aussi sur les immeubles, retouchées là où un voisin les cachait (masking.py).
 --manquantes : ne génère que les tuiles absentes, pour reprendre un lot interrompu.
 Voir docs/PIPELINE.md.
 """
@@ -13,17 +16,18 @@ import os
 import sys
 import tempfile
 import zipfile
+from collections import Counter
 
 import bpy
 import numpy as np
-from mathutils import Vector
-from mathutils.geometry import tessellate_polygon
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import batch_terrain_and_buildings_to_glb as base  # noqa: E402
 import citygml  # noqa: E402
+import facades  # noqa: E402
 import glb  # noqa: E402
 import import_buildings_geojson as buildings  # noqa: E402
+import masking  # noqa: E402
 import roads  # noqa: E402
 import terrain  # noqa: E402
 
@@ -34,6 +38,9 @@ MAX_TEXTURE = 2048  # côté maximal des photos de façade, en pixels
 SHEET = 4096  # côté des planches regroupant les photos
 PADDING = 8
 PHOTOS = {}  # {nom de l'image provisoire: fichier}, voir photo_material
+MIN_PHOTO_DENSITY = 1.0  # pixels par mètre : en dessous, la photo ne donne que des traînées
+MIN_PHOTO_AREA = 4.0  # m² : les petits détails gardent toujours leur photo
+ROOF_LIMIT = 75.0  # degrés : une surface de toit plus raide est traitée en mur
 REPLACED_OVERLAP = 0.5  # part d'emprise au-delà de laquelle un modèle détaillé remplace le simple
 
 
@@ -63,7 +70,9 @@ def load_city():
         for obj in houses + monuments + bridges:
             obj.archive = path
             obj.is_bridge = "PONT" in obj.source.upper()
-            (detailed if "REMARQUABLE" in obj.source.upper() else plain).append(obj)
+            remarkable = "REMARQUABLE" in obj.source.upper()
+            obj.ordinary = not remarkable and not obj.is_bridge
+            (detailed if remarkable else plain).append(obj)
         print(f"{os.path.basename(path)} : {len(houses)} bâtiments, "
               f"{len(monuments)} éléments de monuments, {len(bridges)} ponts")
 
@@ -106,20 +115,45 @@ def uncovered(features: list, city) -> list:
     return kept
 
 
-def triangulate(rings):
-    """Triangles orientés comme le contour extérieur."""
-    outer = rings[0]
-    normal = np.cross(outer, np.roll(outer, -1, axis=0)).sum(axis=0)
-    if np.linalg.norm(normal) < 1e-6:
-        return []
-    points = np.concatenate(rings)
-    triangles = []
-    for tri in tessellate_polygon([[Vector(p) for p in ring] for ring in rings]):
-        a, b, c = points[list(tri)]
-        direction = np.dot(np.cross(b - a, c - a), normal)
-        if abs(direction) > 1e-9:
-            triangles.append(tri if direction > 0 else tri[::-1])
-    return triangles
+def is_streaked(ring, uv, size) -> bool:
+    """Vrai si la photo est presque sans pixels dans une direction de la surface (mur vu par la tranche)."""
+    if np.linalg.norm(masking.area_vector(ring)) < MIN_PHOTO_AREA:
+        return False
+    _, gradient = masking.plane_gradient(ring, uv, size)
+    return np.linalg.svd(gradient, compute_uv=False)[-1] < MIN_PHOTO_DENSITY
+
+
+def is_roof(ring, kind: str) -> bool:
+    """Type donné par la maquette ; à défaut (ponts, monuments), selon l'inclinaison."""
+    if kind:
+        return kind == "RoofSurface"
+    normal = masking.area_vector(ring)
+    return normal[2] > 0.7 * np.linalg.norm(normal)
+
+
+def check_photos(objects, textures, surroundings) -> Counter:
+    """Retire les photos inutilisables et note les parties à effacer sur les autres (voir masking.py)."""
+    counts = Counter()
+    for obj in objects:
+        checked = []
+        for image, rings, ring_uvs, kind in obj.polygons:
+            if image:
+                counts["photos"] += 1
+                size = textures.size(obj.archive, image)
+                if is_streaked(rings[0], ring_uvs[0], size):
+                    counts["étirées"] += 1
+                    image = None
+                elif obj.ordinary and kind == "WallSurface":
+                    visible, patch = surroundings.inspect(rings[0], ring_uvs[0], size)
+                    if visible < masking.MIN_VISIBLE:
+                        counts["masquées"] += 1
+                        image = None
+                    elif patch:
+                        counts["retouchées"] += 1
+                        textures.patches.setdefault((obj.archive, image), []).append(patch)
+            checked.append((image, rings, ring_uvs if image else None, kind))
+        obj.polygons = checked
+    return counts
 
 
 class Textures:
@@ -131,6 +165,8 @@ class Textures:
     def __init__(self, folder: str):
         self.folder = folder
         self.archives = {}
+        self.sizes = {}  # {(archive, image): dimensions d'origine}
+        self.patches = {}  # {(archive, image): [parties à effacer]}
 
     def load(self, archive: str, image_name: str):
         if archive not in self.archives:
@@ -139,6 +175,14 @@ class Textures:
         with open(path, "wb") as f:
             f.write(self.archives[archive].read(image_name))
         return bpy.data.images.load(path)
+
+    def size(self, archive: str, image_name: str) -> tuple:
+        key = archive, image_name
+        if key not in self.sizes:
+            image = self.load(*key)
+            self.sizes[key] = tuple(image.size)
+            bpy.data.images.remove(image)
+        return self.sizes[key]
 
     def place(self, name: str, objects):
         """Retourne {(archive, image): (matériau, échelle uv, décalage uv)} pour les objets donnés."""
@@ -152,16 +196,16 @@ class Textures:
 
         placements, sizes = {}, {}
         for index, (key, repeated) in enumerate(tiling.items()):
-            image = self.load(*key)
-            width, height = image.size
+            width, height = self.size(*key)
             factor = min(1.0, MAX_TEXTURE / max(width, height))
             sizes[key] = max(1, round(width * factor)), max(1, round(height * factor))
             if repeated:
+                image = self.load(*key)
                 # Deux archives peuvent contenir des photos différentes du même nom : fichier distinct
                 path = os.path.join(self.folder, f"{name}_{index}_{os.path.basename(key[1])}")
                 os.replace(image.filepath, path)
                 placements[key] = photo_material(f"Photo_{name}_{index}", path), np.ones(2), np.zeros(2)
-            bpy.data.images.remove(image)
+                bpy.data.images.remove(image)
 
         sheets = pack({key: size for key, size in sizes.items() if key not in placements})
         for number, sheet in enumerate(sheets):
@@ -180,9 +224,12 @@ class Textures:
             pixels = np.empty(width * height * 4, dtype=np.float32)
             image.pixels.foreach_get(pixels)
             bpy.data.images.remove(image)
+            pixels = pixels.reshape(height, width, 4)
+            for patch in self.patches.get(key, []):
+                patch.erase(pixels)
             # Bords prolongés dans la marge, pour que la photo voisine ne déborde pas de loin
             canvas[y - PADDING:y + height + PADDING, x - PADDING:x + width + PADDING] = np.pad(
-                pixels.reshape(height, width, 4), ((PADDING, PADDING), (PADDING, PADDING), (0, 0)), "edge")
+                pixels, ((PADDING, PADDING), (PADDING, PADDING), (0, 0)), "edge")
         result = bpy.data.images.new(f"{name}_planche{number}", SHEET, SHEET, alpha=False)
         result.pixels.foreach_set(canvas.ravel())
         path = os.path.join(self.folder, f"{name}_planche{number}.jpg")
@@ -234,12 +281,12 @@ def create_city_object(name, objects, textures, offset, collection):
     placements = textures.place(name, objects)
     for obj in objects:
         for image, rings, ring_uvs, kind in obj.polygons:
-            triangles = triangulate([ring - offset for ring in rings])
+            triangles = facades.triangulate([ring - offset for ring in rings])
             if not triangles:
                 continue
             if image:
                 mat, uv_scale, uv_shift = placements[obj.archive, image]
-            elif kind == "RoofSurface":
+            elif is_roof(rings[0], kind):
                 mat = terrain.get_material("Mat_Building_Roof", (0.35, 0.22, 0.18))
             else:
                 mat = terrain.get_material("Mat_Building_Wall", (0.72, 0.64, 0.50))
@@ -259,6 +306,25 @@ def create_city_object(name, objects, textures, offset, collection):
     )
     result.data.uv_layers[0].data.foreach_set("uv", np.array(uvs, dtype=np.float32).ravel())
     return result
+
+
+def create_facades(name, objects, surroundings, elevation, offset, collection):
+    """Immeubles aux façades et toitures calculées ; offset : origine de la tuile."""
+    mesh = facades.FacadeMesh()
+    for obj in objects:
+        surfaces = [(rings, is_roof(rings[0], kind) and facades.slope_of(rings[0]) < ROOF_LIMIT)
+                    for _, rings, _, kind in obj.polygons]
+        labels = facades.split_buildings([(rings[0], roof) for rings, roof in surfaces])
+        for (rings, roof), label in zip(surfaces, labels):
+            style = facades.style_of(f"{obj.center[0]:.0f}_{obj.center[1]:.0f}_{label}")
+            local = [ring - offset for ring in rings]
+            if roof:
+                mesh.add_roof(local, style)
+                continue
+            foot = elevation.sample(rings[0][:, 0], rings[0][:, 1])
+            ground = np.nanmin(foot) if np.isfinite(foot).any() else obj.min[2]
+            mesh.add_wall(local, style, ground - offset[2], surroundings.touches(rings[0]))
+    return mesh.create(name, collection)
 
 
 def drape_photo(terrain_object, path: str, tile_size: float):
@@ -284,6 +350,8 @@ def run_batch():
         city = load_city()
         if not city:
             raise FileNotFoundError(f"Aucune maquette trouvée : {SOURCES}")
+        surroundings = masking.Surroundings(city)
+    total = Counter()
 
     with tempfile.TemporaryDirectory() as folder:
         textures = Textures(folder)
@@ -300,9 +368,16 @@ def run_batch():
             drape_photo(result[0], os.path.join(ORTHO_DIR, f"{stem}.jpg"), b["xmax"] - b["xmin"])
 
             inside = [o for o in city if b["xmin"] <= o.center[0] < b["xmax"] and b["ymin"] <= o.center[1] < b["ymax"]]
+            computed = [] if "--photos" in sys.argv else [o for o in inside if o.ordinary]
+            pictured = [o for o in inside if o not in computed]
+            if computed:
+                result.append(create_facades(
+                    f"{tile_name}_Facades", computed, surroundings, elevation_of(filename), offset, collection))
+            if pictured:
+                total += check_photos(pictured, textures, surroundings)
             for suffix, is_bridge in (("Buildings", False), ("Bridges", True)):
                 result.append(create_city_object(
-                    f"{tile_name}_{suffix}", [o for o in inside if o.is_bridge == is_bridge],
+                    f"{tile_name}_{suffix}", [o for o in pictured if o.is_bridge == is_bridge],
                     textures, offset, collection))
             if not detailed:  # les rues se voient sur la photo : seuls les ponts sont à construire
                 result += roads.create_road_objects(
@@ -339,6 +414,10 @@ def run_batch():
             for obj in inside:
                 obj.polygons = None  # seule l'emprise sert encore aux tuiles voisines
             gc.collect()
+    if total:
+        print(f"{total['photos']} surfaces photographiées : {total['étirées']} photos trop étirées et "
+              f"{total['masquées']} cachées par un voisin remplacées par un matériau uni, "
+              f"{total['retouchées']} cachées en partie et repeintes")
 
 
 if __name__ == "__main__":
