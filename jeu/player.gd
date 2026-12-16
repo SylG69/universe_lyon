@@ -30,6 +30,7 @@ var dry_time := 0.0
 var vehicle := false  # à bord d'un train : la position vient de railway.gd
 var outside := false  # vue extérieure du train
 var in_tunnel := false
+var underground := false  # dans une station de métro : ni relief, ni eau, ni bord du monde
 
 var arm := SpringArm3D.new()
 var camera := Camera3D.new()
@@ -105,7 +106,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_P:
 				character_change_requested.emit()
 			KEY_F:
-				if not vehicle:
+				if not vehicle and not underground:
 					set_flying(not flying)
 
 
@@ -174,7 +175,7 @@ func _physics_process(delta: float) -> void:
 			Vector3(area.position.x, maxf(water_level, -50.0) + 0.5, area.position.y), Vector3(area.end.x, 600, area.end.y))
 		return
 
-	if not city.has_ground(global_position, 2.0):
+	if not underground and not city.has_ground(global_position, 2.0):
 		return  # le sol n'est pas encore chargé ici : attendre plutôt que tomber
 	var direction := Basis(Vector3.UP, arm.rotation.y) * Vector3(input.x, 0, input.y)
 	var target := direction * (RUN_SPEED if Input.is_action_pressed("courir") else WALK_SPEED)
@@ -190,11 +191,13 @@ func _physics_process(delta: float) -> void:
 	climb_step(delta)
 	var before := global_position
 	move_and_slide()
-	if not city.covers(global_position + velocity.normalized()):  # bord du monde construit
+	if not underground and not city.covers(global_position + velocity.normalized()):  # bord du monde construit
 		global_position = Vector3(before.x, global_position.y, before.z)
 		velocity = Vector3(0, velocity.y, 0)
 	body.animate(delta, Vector2(velocity.x, velocity.z).length(), is_on_floor())
 
+	if underground:
+		return
 	# Second cas : passé sous le sol, par exemple après une sauvegarde faite avec d'autres tuiles
 	if global_position.y < maxf(water_level - 0.6, LOWEST):
 		place(last_dry, arm.rotation.y)

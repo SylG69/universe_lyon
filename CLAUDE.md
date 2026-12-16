@@ -11,7 +11,7 @@ Jeu en 3D permettant de se déplacer dans Lyon, reconstruite à partir de donné
 - [tools/ign/](tools/ign/) : téléchargement des données IGN en tuiles, vers `data/` (non versionné)
 - [tools/qgis/](tools/qgis/) : découpage en tuiles (bâtiments, MNT)
 - [tools/blender/](tools/blender/) : génération des `.glb` (`bpy`), version simple ou texturée, et des personnages
-- [tools/rail/](tools/rail/) : voie ferrée et trains préparés pour le jeu
+- [tools/rail/](tools/rail/) : voie ferrée, trains et métro préparés pour le jeu
 - [tools/transports/](tools/transports/) : lignes, arrêts et horaires
 - [jeu/](jeu/) : projet Godot (jeu, captures de contrôle, parcours d'essai)
 - [tests/](tests/) : `python -m unittest discover tests`
@@ -25,7 +25,7 @@ Jeu en 3D permettant de se déplacer dans Lyon, reconstruite à partir de donné
 
 ## Questions ouvertes
 
-Décidé : Godot 4 sur PC ; deux modes de jeu, Exploration et Quêtes (étapes en section 6 de `docs/SPECS.md`). Étape en cours : les transports, en commençant par le train de Fleurieux ; ne pas commencer les suivantes sans demande.
+Décidé : Godot 4 sur PC ; deux modes de jeu, Exploration et Quêtes (étapes en section 6 de `docs/SPECS.md`). Étape en cours : les transports (train de Fleurieux et métro faits, tramway à faire) ; ne pas commencer les suivantes sans demande.
 
 Les questions non tranchées (licences des données, zone du prototype) sont écrites dans la section 5 de `docs/SPECS.md`. L'utilisateur a choisi d'y revenir plus tard.
 

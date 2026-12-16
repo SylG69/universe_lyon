@@ -4,6 +4,29 @@
 
 La liaison Lyon–Fleurieux-sur-l'Arbresle est traitée à part.
 
+## Métro et funiculaires dans le jeu
+
+`python tools/rail/prepare_metro.py` lit `reseau.json`, le relief, les bâtiments et les rues de la zone de Lyon, et écrit `data/transports/metro.json`. Le relancer après chaque mise à jour de `reseau.json`.
+
+| Ligne | Stations construites |
+|---|---|
+| A | Bellecour, Cordeliers, Hôtel de Ville |
+| C | Hôtel de Ville, Croix-Paquet, Croix-Rousse, Hénon |
+| D | Gare de Vaise, Valmy, Gorge de Loup, Vieux Lyon, Bellecour |
+| F1, F2 | Vieux Lyon, Minimes, Saint-Just ; Vieux Lyon, Fourvière |
+
+Vient des données : tracés, position des stations et de leurs accès, couleurs des lignes, terminus.
+
+Choisi pour le jeu, donc non conforme à la réalité :
+
+- **Fréquences** : régulières et provisoires (`INTERVALS`), de 5 h à 0 h 15. Les horaires TCL les remplaceront dès que `reseau.json` les contiendra, sauf pour les funiculaires.
+- **Profondeurs** et plan des stations, tous identiques : 12 m sous le sol, plus bas là où deux lignes se croisent.
+- **Accès** : des ascenseurs, car le sol n'est pas percé. Ils sont déplacés si leur position tombe dans un bâtiment ou sur une chaussée.
+- **Tunnels** partout, même où la ligne est à l'air libre ; funiculaires à deux voies, quais de Vieux Lyon F2 décalés de 50 m.
+- Rames dessinées par le code.
+
+À la limite de la zone, les rames continuent dans un tunnel fermé et les passagers descendent au dernier arrêt construit.
+
 ## Sources (vérifiées le 15/12/2026)
 
 | Donnée | Source | Accès | Licence |
