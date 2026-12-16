@@ -29,7 +29,7 @@ Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
 | `horizon.gd` | relief lointain autour des tuiles |
 | `track.gd`, `train.gd` | voie ferrée et rame, dessinées par le code |
 | `timetable.gd`, `railway.gd` | position des trains selon l'heure ; gares, montée, voyage, descente |
-| `metro_line.gd`, `metro_train.gd`, `metro.gd` | tunnels, stations et passages ; rame ; accès, portes, voyage |
+| `metro_line.gd`, `metro_train.gd`, `metro_model.gd`, `metro.gd` | tunnels, stations et passages ; rame dessinée par le code ; rame modélisée (`data/vehicules/metro_<ligne>.glb`, si elle existe) ; accès, portes, voyage |
 | `terrain.gdshader` | photo aérienne, grain de près, pierre sur les murs de quai |
 
 ## Règles
@@ -41,7 +41,8 @@ Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
 - Un train est une fonction de l'heure (`Timetable.locate`) : avancer `railway.time` suffit à tout déplacer. Le métro lit la même heure.
 - Métro : `player.underground` désactive relief, eau et bords du monde ; la ville est masquée. Collisions du sous-sol sur la couche `MetroLine.LAYER` : des fondations de la maquette descendent dans les stations. Sols et murs longés : volumes pleins (`MetroLine.solid`), le joueur s'accroche aux arêtes d'un maillage.
 - Accès du métro en surface seuls : `-- --essai --metro --acces` ; noter ceux pris dans un mur dans `BLOCKED` (`prepare_metro.py`).
-- Essai du métro seul : `-- --essai --metro`.
+- Essai du métro seul : `-- --essai --metro` ; ajouter `--rames` pour ne faire que les trajets, sans visiter les stations.
+- La tuile de départ (pont Bonaparte, `X24_Y38`) doit exister, sinon le jeu reste en pause et l'essai échoue.
 - Pas de sol hors de 130 m : avant de déplacer le joueur au loin, `await main.load_around(point)`.
 - Ne rien installer de lourd en une image : passer par `streamer.request`, qui étale le travail.
 - Changer le format du cache : augmenter `TileCache.VERSION`.

@@ -15,12 +15,15 @@ La liaison Lyon–Fleurieux-sur-l'Arbresle est traitée à part.
 | D | Gare de Vaise, Valmy, Gorge de Loup, Vieux Lyon, Bellecour |
 | F1, F2 | Vieux Lyon, Minimes, Saint-Just ; Vieux Lyon, Fourvière |
 
+La rame de la ligne D est modélisée : lancer `tools/blender/vehicules.py metro_d` (voir [VEHICULES.md](VEHICULES.md)). Le voyageur reste dans sa voiture, car les deux ne communiquent pas.
+
 Vient des données : tracés, position des stations et de leurs accès, couleurs des lignes, terminus.
 
 Choisi pour le jeu, donc non conforme à la réalité :
 
 - **Fréquences** : régulières et provisoires (`INTERVALS`), de 5 h à 0 h 15. Les horaires TCL les remplaceront dès que `reseau.json` les contiendra, sauf pour les funiculaires.
 - **Profondeurs** et plan des stations, tous identiques : 12 m sous le sol, plus bas là où deux lignes se croisent.
+- **Quais** : toutes les stations ont deux quais latéraux. À faire plus tard : sur la ligne D, Valmy, Bellecour et Grange Blanche (pas encore construite) ont un quai central.
 - **Accès** : des ascenseurs, car le sol n'est pas percé. Ils sont déplacés si leur position tombe dans un bâtiment ou sur une chaussée.
 - **Tunnels** partout, même où la ligne est à l'air libre ; funiculaires à deux voies, quais de Vieux Lyon F2 décalés de 50 m.
 - Rames dessinées par le code.

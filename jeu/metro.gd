@@ -49,6 +49,7 @@ func setup(for_city: City, for_railway: Railway) -> bool:
 		below.add_child(line)
 		line.setup_line(line_name, data.lignes[line_name], city, materials)
 		lines.append(line)
+		MetroModel.create(line, city.data_dir).free()  # lu maintenant, pour ne pas figer l'image à la première rame
 		for i in line.stations.size():
 			complexes.get_or_add(line.stations[i].nom, []).append([line, i])
 	for line in lines:
@@ -168,7 +169,7 @@ func _process(delta: float) -> void:
 				continue
 			seen[key] = true
 			if key not in trains:
-				var train := MetroTrain.new(int(line.info.caisses), line.info.caisse, line.color)
+				var train := MetroModel.create(line, city.data_dir)
 				below.add_child(train)
 				trains[key] = {"key": key, "line": line, "run": run, "train": train, "stop": -1}
 			update_train(trains[key], place, time)
@@ -236,7 +237,8 @@ func carry_player(delta: float, seen: Dictionary) -> void:
 	player.arm.rotation.y += angle_difference(heading, angle)
 	heading = angle
 	var move := player.ride_input().rotated(Vector3.UP, -angle) * delta
-	seat.x = clampf(seat.x - move.z, -train.half + 2.8, train.half - 2.8)
+	var limits := train.walkable(seat.x)
+	seat.x = clampf(seat.x - move.z, limits.x, limits.y)
 	seat.y = clampf(seat.y + move.x, -AISLE, AISLE)
 	player.in_tunnel = true
 	player.ride(train.place_inside(seat.x, seat.y).origin, delta)

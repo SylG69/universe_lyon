@@ -4,7 +4,7 @@ Ressources pour modéliser voitures, vélos, trottinettes, bus, tramways, métro
 
 **Piste retenue pour l'instant** : modéliser nous-mêmes les véhicules emblématiques (tramway, métro, TER), prendre des modèles libres pour les voitures, vélos et trottinettes, et des matériaux CC0 pour les surfaces.
 
-Aujourd'hui, le seul véhicule du jeu est la rame du train de Fleurieux, dessinée par le code (`jeu/train.gd`), sans modèle externe. La rame de métro ci-dessous est modélisée mais pas encore placée dans le jeu.
+Dans le jeu : le train de Fleurieux et les rames des lignes A, C, F1 et F2 sont dessinés par le code (`jeu/train.gd`, `jeu/metro_train.gd`) ; la ligne D utilise la rame modélisée ci-dessous. `jeu/metro_model.gd` charge `data/vehicules/metro_<ligne>.glb` s'il existe, sinon la rame reste dessinée par le code. Aucun modèle externe.
 
 ## Générateur
 
@@ -27,7 +27,7 @@ Repère dans Godot, comme `train.gd` : avant vers -Z, droite vers +X, zéro sur 
 | `Caisse_<v>_N0`, `Interieur_<v>_N0` | Niveau proche, avec portes, bogies et essieux |
 | `Caisse_<v>_N1`, `Caisse_<v>_N2` | Niveaux lointains : caisse seule, portes peintes et fermées |
 
-`course_porte`, `recul_porte` et `distances` (seuils conseillés entre niveaux, en mètres) sont dans la métadonnée `extras` de la racine. **Un seul niveau doit être visible à la fois** : c'est au jeu de le choisir, le .glb les contient tous.
+`course_porte`, `recul_porte` et `distances` (seuils conseillés entre niveaux, en mètres) sont dans la métadonnée `extras` de la racine. **Un seul niveau doit être visible à la fois** : c'est au jeu de le choisir, le .glb les contient tous (`metro_model.gd` s'en charge).
 
 Les couleurs sont portées par les sommets : six matériaux suffisent (laque, mat, métal, vitre, éclairage, feu rouge) et aucune texture n'est utilisée.
 

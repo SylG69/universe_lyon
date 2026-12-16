@@ -4,7 +4,7 @@ extends Node3D
 ## Repère d'une caisse : avant vers -Z, droite vers +X, zéro sur le dessus du rail.
 
 const GAP := 0.6
-const FLOOR := 1.0
+const FLOOR := 1.1  # au niveau du quai
 const DOOR_HALF := 0.7
 const DOOR_TOP := 2.95
 const PROFILE: Array[Vector2] = [Vector2(1.30, 0.35), Vector2(1.44, 0.6), Vector2(1.44, 1.75), Vector2(1.40, 2.75),
@@ -16,6 +16,7 @@ static var library := {}
 var car: float
 var pitch: float
 var half: float
+var pivot: float  # du milieu de la caisse à ses points d'appui sur la voie
 var doors: Array[float] = []  # milieu des portes le long de la caisse
 var cars: Array[Node3D] = []
 var leaves := {-1: [], 1: []}
@@ -26,6 +27,9 @@ func _init(count: int, car_length: float, color: Color) -> void:
 	car = car_length
 	pitch = car + GAP
 	half = count * pitch / 2
+	pivot = car * 0.36
+	if count == 0:  # MetroModel fournit ses propres voitures
+		return
 	doors.assign([-car * 0.3, 0.0, car * 0.3] if car > 14 else [-car * 0.22, car * 0.22])
 	var key := "%s%s" % [car, color.to_html()]
 	if key not in library:
@@ -46,13 +50,17 @@ func _init(count: int, car_length: float, color: Color) -> void:
 					leaf.position = Vector3(side * 1.445, 0, door + way * DOOR_HALF / 2)
 					leaf.scale.x = side
 					leaves[side * (-1 if tail else 1)].append([leaf, way, leaf.position.z])
-		var lamp := OmniLight3D.new()
-		lamp.position.y = 2.7
-		lamp.omni_range = 9.0
-		lamp.light_energy = 0.6
-		lamp.distance_fade_enabled = true
-		lamp.distance_fade_begin = 60.0
-		node.add_child(lamp)
+		add_lamp(node)
+
+
+func add_lamp(node: Node3D) -> void:
+	var lamp := OmniLight3D.new()
+	lamp.position.y = 2.7
+	lamp.omni_range = 9.0
+	lamp.light_energy = 0.6
+	lamp.distance_fade_enabled = true
+	lamp.distance_fade_begin = 60.0
+	node.add_child(lamp)
 
 
 func add_mesh(parent: Node3D, mesh: Mesh) -> MeshInstance3D:
@@ -66,8 +74,8 @@ func add_mesh(parent: Node3D, mesh: Mesh) -> MeshInstance3D:
 func place_on(line: MetroLine, s: float, way: int, direction: int) -> void:
 	for i in cars.size():
 		var middle := s + direction * (half - pitch * (i + 0.5))
-		var front := line.point(middle + direction * car * 0.36, way)
-		var back := line.point(middle - direction * car * 0.36, way)
+		var front := line.point(middle + direction * pivot, way)
+		var back := line.point(middle - direction * pivot, way)
 		cars[i].global_transform = Transform3D(Basis.looking_at(front - back, Vector3.UP), (front + back) / 2)
 
 
@@ -85,6 +93,11 @@ func place_inside(u: float, v: float) -> Transform3D:
 	var i := clampi(int((half - u) / pitch), 0, cars.size() - 1)
 	var z := pitch * (0.5 + i) - half + u
 	return cars[i].global_transform * Transform3D(Basis(), Vector3(v, FLOOR + 0.01, -z))
+
+
+## Limites du voyageur qui marche à bord, selon u.
+func walkable(_u: float) -> Vector2:
+	return Vector2(-half + 2.8, half - 2.8)
 
 
 func door_positions() -> Array[float]:

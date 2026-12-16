@@ -341,12 +341,13 @@ func take_metro() -> void:
 	for line in metro.lines:
 		check_metro(line)
 	var seen := {}
-	for kiosk: Dictionary in metro.kiosks:
+	for kiosk: Dictionary in metro.kiosks if "--rames" not in OS.get_cmdline_user_args() else []:
 		if "--acces" in OS.get_cmdline_user_args() or "%s (%s)" % [kiosk.line.stations[kiosk.station].nom, kiosk.line.line_name] not in seen:
 			await visit(metro, kiosk, seen)
 	if "--acces" in OS.get_cmdline_user_args():
 		return
 	await ride_metro(metro, "D", "Gare de Vaise", "Bellecour", 0)
+	await ride_metro(metro, "D", "Bellecour", "Vieux Lyon", 1)
 	await ride_metro(metro, "C", "Hénon", "Hôtel de Ville", 1)
 	await ride_metro(metro, "A", "Bellecour", "Hôtel de Ville", 0)
 	await ride_metro(metro, "F2", "Vieux Lyon", "Fourvière", -1)
@@ -444,6 +445,9 @@ func catch_metro(metro: Metro, line_name: String, station_name: String, way: int
 				player.global_position = entry.train.place_inside(door, metro.platform_side(entry) * 2.3).origin
 		return action() == "monter"
 	check(await wait_until(ready, 60.0), "%s à %s : rame à quai" % [line_name, station_name])
+	if "--rames" in OS.get_cmdline_user_args():
+		player.arm.rotation.y += PI / 3
+		await screenshot("quai_%s_%d" % [line_name, way])
 	await press(KEY_E)
 	check(not metro.boarded.is_empty() and player.vehicle, "       montée à bord")
 	return not metro.boarded.is_empty()
