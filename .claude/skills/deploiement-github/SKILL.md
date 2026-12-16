@@ -35,6 +35,6 @@ Pas de `--squash` ni de `--delete-branch` de `develop` vers `main` : `develop` e
 - Ne jamais versionner `data/` ni de secret. `github.token` suffit pour les releases.
 - Citer l'IGN, et la Métropole de Lyon si ses maquettes sont incluses, dans les notes de release.
 
-## À faire quand le projet de jeu existera
+## Jeu à télécharger
 
-Ajouter un export Godot (`godot --headless --export-release`) avec les modèles d'export et `export_presets.cfg`, puis joindre le jeu à la release.
+`.github/workflows/paquet-jeu.yml` exporte le jeu (Windows, Linux) avec `tools/paquet/paquet.py` et publie la release `jeu-<numéro>`. Même déclencheur. Les données viennent de la release `donnees-jeu`, à mettre à jour à la main quand elles changent : voir `docs/PAQUET.md`.

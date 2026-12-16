@@ -14,6 +14,7 @@ Jeu en 3D permettant de se déplacer dans Lyon, reconstruite à partir de donné
 - [tools/blender/](tools/blender/) : génération des `.glb` (`bpy`), version simple ou texturée, et des personnages
 - [tools/rail/](tools/rail/) : voie ferrée, trains et métro préparés pour le jeu
 - [tools/transports/](tools/transports/) : lignes, arrêts et horaires
+- [docs/PAQUET.md](docs/PAQUET.md) : fabriquer et publier le jeu à télécharger
 - [jeu/](jeu/) : projet Godot (jeu, captures de contrôle, parcours d'essai)
 - [tests/](tests/) : `python -m unittest discover tests`
 - [.github/workflows/](.github/workflows/) : build et release, uniquement à la fusion d'une pull request dans `main`

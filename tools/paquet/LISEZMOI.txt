@@ -1,0 +1,19 @@
+UNIVERSE LYON
+
+Lancer le jeu
+  1. Décompresser tout le dossier, par exemple dans Documents.
+     Prévoir environ 2,5 Go libres. Ne pas lancer le jeu depuis l'intérieur du .zip. Garder le dossier « data » à côté du programme.
+  2. Windows : double-cliquer sur UniverseLyon.exe. Le programme n'est pas signé : si Windows
+     affiche un avertissement, choisir « Informations complémentaires » puis « Exécuter quand même ».
+     Linux : lancer ./UniverseLyon.x86_64
+
+Matériel
+  PC 64 bits avec une carte graphique compatible Vulkan et des pilotes à jour.
+
+Touches (clavier AZERTY)
+  ZQSD : se déplacer      Maj : courir          Espace : sauter
+  V : changer de vue      P : personnage        F : caméra libre
+  E : monter, descendre, entrer                 N : attendre, aller à l'arrêt suivant
+  Échap : pause
+
+Sources et licences : voir CREDITS.txt

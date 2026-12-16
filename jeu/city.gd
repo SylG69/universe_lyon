@@ -24,7 +24,9 @@ const UPDATE_INTERVAL := 0.25
 const BRIDGE_JOIN_RADIUS := 12.0  # collisions nécessaires pour mesurer le creux en bout de pont
 const BRIDGE_SIDEWALKS := 5.0  # trottoirs, ajoutés à la largeur de chaussée des ponts
 
-var data_dir := ProjectSettings.globalize_path("res://").path_join("../data").simplify_path()
+# Jeu exporté : données à côté de l'exécutable ; sinon, dossier data/ du dépôt
+var data_dir := OS.get_executable_path().get_base_dir().path_join("data") if OS.has_feature("template") \
+	else ProjectSettings.globalize_path("res://").path_join("../data").simplify_path()
 var zone: Dictionary = STARTS.lyon
 var tiles: Array[CityTile] = []
 var streamer := Streamer.new()
@@ -64,7 +66,7 @@ func find_tiles() -> Dictionary:
 		var manifest: Variant = read_json(data_dir + source.data + "/tiles_offsets.json")
 		for filename: String in manifest if manifest else {}:
 			var path := "%s/export_texture/%s.glb" % [data_dir + source.data, filename.get_basename().to_upper().replace("TILE", "Tile")]
-			if FileAccess.file_exists(path):
+			if FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(TileCache.shipped(data_dir, path)):
 				found[path] = manifest[filename].merged(source)
 	return found
 
