@@ -139,9 +139,9 @@ blender --background --python tools/blender/batch_terrain_and_buildings_to_glb.p
 - Les photos sont regroupées en planches de 4096 px : avec une photo par immeuble, Godot perdait des bâtiments et tombait à 3 images/s.
 - Les bâtiments de la BD TOPO absents des maquettes sont ajoutés en volumes simples (objet `_Complement_Buildings`).
 - **Immeubles** : façades et toitures calculées ([`facades.py`](../tools/blender/facades.py)), sans photo. Le maillage porte des mesures en mètres ; `jeu/facade.gdshader` et `jeu/toiture.gdshader` dessinent étages, fenêtres, volets, boutiques et tuiles calés sur chaque mur. Teintes lyonnaises tirées de l'identifiant de l'immeuble, donc stables. Murs mitoyens aveugles. Aucun fichier externe.
-- **Monuments et ponts** : photos de la Métropole conservées.
+- **Monuments, ponts et tour métallique de Fourvière** (tout objet de plus de 80 m) : photos de la Métropole conservées.
 - `--photos` : photos d'avion aussi sur les immeubles. Elles sont prises en biais et un toit voisin cache souvent le mur : [`masking.py`](../tools/blender/masking.py) calcule la direction de l'appareil et repeint les parties cachées.
-- Photos trop étirées (moins de 1 pixel par mètre) : remplacées par la pierre calculée de `jeu/wall.gdshader`. Le total est affiché en fin de lot.
+- Photos trop étirées (moins de 1 pixel par mètre) : remplacées par la pierre calculée de `jeu/wall.gdshader`, sauf les pièces de moins de 4 m² (lampadaires), unies. Le total est affiché en fin de lot.
 - `--manquantes` ne génère que les tuiles absentes, pour reprendre un lot interrompu.
 - Affichage, jeu et captures : [`jeu/`](../jeu/).
 

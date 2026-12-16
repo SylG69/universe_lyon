@@ -227,6 +227,30 @@ class TexturedTest(unittest.TestCase):
         self.assertTrue(textured.is_roof(floor, ""))
         self.assertFalse(textured.is_roof(floor, "WallSurface"))
 
+    def test_only_ordinary_buildings_get_calculated_facades(self):
+        from types import SimpleNamespace
+
+        import batch_textured_to_glb as textured
+
+        def ordinary(source, height, is_bridge=False):
+            return textured.is_ordinary(SimpleNamespace(
+                source=source, is_bridge=is_bridge, min=np.zeros(3), max=np.array([20.0, 20.0, height])))
+
+        self.assertTrue(ordinary("LYON_5EME_BATI_2018.gml", 25))
+        self.assertFalse(ordinary("LYON_5EME_BATI_2018.gml", 101))
+        self.assertFalse(ordinary("LYON_5EME_BATI_REMARQUABLE_2018.gml", 25))
+        self.assertFalse(ordinary("LYON_5EME_PONT_2018.gml", 5, is_bridge=True))
+
+    def test_small_parts_are_not_drawn_as_stone(self):
+        from types import SimpleNamespace
+
+        import batch_textured_to_glb as textured
+        parts = SimpleNamespace(polygons=[(None, [self.WALL / 10], [None], ""), (None, [self.WALL], [None], "")])
+        obj = textured.create_city_object(
+            "Pont", [parts], SimpleNamespace(place=lambda name, objects: {}), np.zeros(3), bpy.context.scene.collection)
+        names = [obj.data.materials[p.material_index].name for p in obj.data.polygons]
+        self.assertEqual(names, ["Mat_Detail"] * 2 + ["Mat_Building_Wall"] * 2)
+
     def oblique_photo(self, ring):
         """Photo prise d'avion depuis le sud, à 45 degrés, sans redressement : 20 pixels par mètre."""
         right, up = np.array([1, 0, 0]), np.array([0, 1, 1]) / np.sqrt(2)

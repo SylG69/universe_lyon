@@ -41,6 +41,7 @@ PHOTOS = {}  # {nom de l'image provisoire: fichier}, voir photo_material
 MIN_PHOTO_DENSITY = 1.0  # pixels par mètre : en dessous, la photo ne donne que des traînées
 MIN_PHOTO_AREA = 4.0  # m² : les petits détails gardent toujours leur photo
 ROOF_LIMIT = 75.0  # degrés : une surface de toit plus raide est traitée en mur
+MAX_BUILDING_HEIGHT = 80.0  # m : seule la tour métallique de Fourvière dépasse
 REPLACED_OVERLAP = 0.5  # part d'emprise au-delà de laquelle un modèle détaillé remplace le simple
 
 
@@ -62,6 +63,12 @@ def unique(objects):
     return kept
 
 
+def is_ordinary(obj) -> bool:
+    """Immeuble courant, aux façades calculées ; monuments, ponts et tour métallique gardent leurs photos."""
+    special = obj.is_bridge or "REMARQUABLE" in obj.source.upper()
+    return not special and obj.max[2] - obj.min[2] <= MAX_BUILDING_HEIGHT
+
+
 def load_city():
     """Retourne [(archive, objet, est un pont)], les modèles détaillés remplaçant les simples."""
     plain, detailed = [], []
@@ -70,9 +77,8 @@ def load_city():
         for obj in houses + monuments + bridges:
             obj.archive = path
             obj.is_bridge = "PONT" in obj.source.upper()
-            remarkable = "REMARQUABLE" in obj.source.upper()
-            obj.ordinary = not remarkable and not obj.is_bridge
-            (detailed if remarkable else plain).append(obj)
+            obj.ordinary = is_ordinary(obj)
+            (detailed if "REMARQUABLE" in obj.source.upper() else plain).append(obj)
         print(f"{os.path.basename(path)} : {len(houses)} bâtiments, "
               f"{len(monuments)} éléments de monuments, {len(bridges)} ponts")
 
@@ -288,6 +294,8 @@ def create_city_object(name, objects, textures, offset, collection):
                 mat, uv_scale, uv_shift = placements[obj.archive, image]
             elif is_roof(rings[0], kind):
                 mat = terrain.get_material("Mat_Building_Roof", (0.35, 0.22, 0.18))
+            elif np.linalg.norm(masking.area_vector(rings[0])) < MIN_PHOTO_AREA:
+                mat = terrain.get_material("Mat_Detail", (0.72, 0.64, 0.50))  # lampadaire, rambarde : pas de pierres
             else:
                 mat = terrain.get_material("Mat_Building_Wall", (0.72, 0.64, 0.50))
             slot = materials.setdefault(mat.name, len(materials))
