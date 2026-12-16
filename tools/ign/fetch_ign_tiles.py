@@ -7,6 +7,7 @@ Lancement : python3 tools/ign/fetch_ign_tiles.py [--zone fleurieux] (nécessite 
 import json
 import math
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -17,10 +18,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import zones  # noqa: E402
 
 ZONE = zones.current()
-EXTENT = ZONE["extent"]  # emprises dans tools/zones.py
-TILE_SIZE = 500
-GRID_ORIGIN = (830000, 6500000)  # identique à tools/qgis/
-PIXEL = 0.5
+TILE_SIZE = zones.TILE_SIZE
+GRID_ORIGIN = zones.GRID_ORIGIN  # identique à tools/qgis/
+PIXEL, ORTHO_PIXELS = ZONE.get("finesse", (0.5, 4096))  # 4096 : 12 cm par pixel pour 500 m
 MARGIN = 100  # débord du MNT autour de chaque tuile (m)
 
 DATA = ZONE["data"]
@@ -28,30 +28,49 @@ WFS = "https://data.geopf.fr/wfs/ows"
 WMS = "https://data.geopf.fr/wms-r"
 MNT_LAYER = "IGNF_LIDAR-HD_MNT_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93"
 ORTHO_LAYER = "HR.ORTHOIMAGERY.ORTHOPHOTOS"
-ORTHO_PIXELS = 4096  # par côté de tuile, soit 12 cm par pixel pour 500 m
 PAGE = 1000
 
 
 def get(url: str, params: dict) -> bytes:
-    with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(params)}", timeout=120) as response:
-        return response.read()
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(f"{url}?{urllib.parse.urlencode(params)}", timeout=120) as response:
+                return response.read()
+        except OSError:  # coupure passagère, fréquente sur des centaines de requêtes
+            if attempt == 3:
+                raise
+            time.sleep(5 * (attempt + 1))
+
+
+def bounds(tile) -> tuple:
+    xmin, ymin = GRID_ORIGIN[0] + tile[0] * TILE_SIZE, GRID_ORIGIN[1] + tile[1] * TILE_SIZE
+    return xmin, ymin, xmin + TILE_SIZE, ymin + TILE_SIZE
 
 
 def fetch_features(layer: str) -> list[dict]:
+    """Objets de la zone : en une fois pour un rectangle, tuile par tuile pour un couloir."""
+    areas = [ZONE["extent"]] if ZONE["extent"] else [bounds(tile) for tile in zones.tiles(ZONE)]
+    features = {}
+    for area in areas:
+        features |= fetch_area(layer, area)
+    return list(features.values())
+
+
+def fetch_area(layer: str, area) -> dict:
     features = {}
     start = 0
     while True:
         page = json.loads(get(WFS, {
             "SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature",
             "TYPENAMES": f"BDTOPO_V3:{layer}", "SRSNAME": "EPSG:2154",
-            "BBOX": ",".join(map(str, EXTENT)) + ",EPSG:2154",
+            "BBOX": ",".join(map(str, area)) + ",EPSG:2154",
             "OUTPUTFORMAT": "application/json", "SORTBY": "cleabs",
             "COUNT": PAGE, "STARTINDEX": start,
         }))["features"]
         for feat in page:
             features[feat["properties"]["cleabs"]] = feat
         if len(page) < PAGE:
-            return list(features.values())
+            return features
         start += PAGE
 
 
@@ -90,9 +109,7 @@ def fetch_ortho(xmin, ymin, xmax, ymax) -> bytes:
 
 
 def main():
-    for low, origin in zip(EXTENT, GRID_ORIGIN * 2):
-        if (low - origin) % TILE_SIZE:
-            raise ValueError("EXTENT doit être aligné sur la grille de tuiles.")
+    wanted = zones.tiles(ZONE)
     geojson_dir, mnt_dir = DATA / "tuiles_geojson", DATA / "tuiles_mnt"
     geojson_dir.mkdir(parents=True, exist_ok=True)
     mnt_dir.mkdir(parents=True, exist_ok=True)
@@ -112,32 +129,31 @@ def main():
         tiles.setdefault(key, []).append(feat)
 
     manifest = {}
-    for xmin in range(EXTENT[0], EXTENT[2], TILE_SIZE):
-        for ymin in range(EXTENT[1], EXTENT[3], TILE_SIZE):
-            ix, iy = (xmin - GRID_ORIGIN[0]) // TILE_SIZE, (ymin - GRID_ORIGIN[1]) // TILE_SIZE
-            stem = f"tile_x{ix:02d}_y{iy:02d}"
-            features = tiles.get((ix, iy), [])
-            if features:
-                (geojson_dir / f"{stem}.geojson").write_text(json.dumps({
-                    "type": "FeatureCollection",
-                    "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2154"}},
-                    "features": features,
-                }, ensure_ascii=False), encoding="utf-8")
+    for ix, iy in wanted:
+        xmin, ymin, _, _ = bounds((ix, iy))
+        stem = f"tile_x{ix:02d}_y{iy:02d}"
+        features = tiles.get((ix, iy), [])
+        if features:
+            (geojson_dir / f"{stem}.geojson").write_text(json.dumps({
+                "type": "FeatureCollection",
+                "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2154"}},
+                "features": features,
+            }, ensure_ascii=False), encoding="utf-8")
 
-            x0, y1 = xmin - MARGIN, ymin + TILE_SIZE + MARGIN
-            z = fetch_mnt(x0, ymin - MARGIN, xmin + TILE_SIZE + MARGIN, y1)
-            np.savez_compressed(mnt_dir / f"{stem}_mnt.npz", z=z, x0=x0 + PIXEL / 2, y0=y1 - PIXEL / 2,
-                                dx=PIXEL, dy=-PIXEL)
-            (ortho_dir / f"{stem}.jpg").write_bytes(
-                fetch_ortho(xmin, ymin, xmin + TILE_SIZE, ymin + TILE_SIZE))
-            manifest[f"{stem}.geojson"] = {
-                "offset_x": xmin + TILE_SIZE / 2,
-                "offset_y": ymin + TILE_SIZE / 2,
-                "building_count": len(features),
-                "tile_bounds": {"xmin": xmin, "ymin": ymin, "xmax": xmin + TILE_SIZE, "ymax": ymin + TILE_SIZE},
-            }
-            print(f"[{stem}] {len(features)} bâtiments, sol de {np.nanmin(z):.1f} à {np.nanmax(z):.1f} m, "
-                  f"{np.isnan(z).mean():.1%} sans donnée")
+        x0, y1 = xmin - MARGIN, ymin + TILE_SIZE + MARGIN
+        z = fetch_mnt(x0, ymin - MARGIN, xmin + TILE_SIZE + MARGIN, y1)
+        np.savez_compressed(mnt_dir / f"{stem}_mnt.npz", z=z, x0=x0 + PIXEL / 2, y0=y1 - PIXEL / 2,
+                            dx=PIXEL, dy=-PIXEL)
+        (ortho_dir / f"{stem}.jpg").write_bytes(
+            fetch_ortho(xmin, ymin, xmin + TILE_SIZE, ymin + TILE_SIZE))
+        manifest[f"{stem}.geojson"] = {
+            "offset_x": xmin + TILE_SIZE / 2,
+            "offset_y": ymin + TILE_SIZE / 2,
+            "building_count": len(features),
+            "tile_bounds": {"xmin": xmin, "ymin": ymin, "xmax": xmin + TILE_SIZE, "ymax": ymin + TILE_SIZE},
+        }
+        print(f"[{stem}] {len(features)} bâtiments, sol de {np.nanmin(z):.1f} à {np.nanmax(z):.1f} m, "
+              f"{np.isnan(z).mean():.1%} sans donnée")
     (DATA / "tiles_offsets.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 
 

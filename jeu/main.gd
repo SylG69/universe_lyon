@@ -1,9 +1,9 @@
 extends Node3D
 ## Point d'entrée : charge la ville puis lance la partie.
 ## godot --path jeu                  jouer
-## godot --path jeu -- --zone fleurieux    une autre zone de City.ZONES
+## godot --path jeu -- --zone fleurieux    commencer à Fleurieux (lieux de City.STARTS)
 ## godot --path jeu -- --captures    enregistrer des vues dans data/rendus/
-## godot --path jeu -- --essai       parcours automatique de contrôle (essai.gd)
+## godot --path jeu -- --essai       parcours automatique de contrôle (essai.gd) ; avec --train, le train seulement
 
 
 var city := City.new()
@@ -11,20 +11,23 @@ var ambiance := Ambiance.new()
 var water := Water.new()
 var hud := Hud.new()
 var player := Player.new()
+var horizon := Horizon.new()
+var railway := Railway.new()
 var playing := false
 var character := ""
 var zone_name := "lyon"
+var offer := {}  # action possible dans les gares et les trains
 
 
 func _ready() -> void:
 	var arguments := OS.get_cmdline_user_args()
 	if "--zone" in arguments:
 		zone_name = arguments[(arguments.find("--zone") + 1) % arguments.size()]
-		if zone_name not in City.ZONES:
-			push_error("Zone inconnue : %s. Zones : %s" % [zone_name, ", ".join(City.ZONES.keys())])
+		if zone_name not in City.STARTS:
+			push_error("Zone inconnue : %s. Zones : %s" % [zone_name, ", ".join(City.STARTS.keys())])
 			get_tree().quit(1)
 			return
-	city.zone = City.ZONES[zone_name]
+	city.zone = City.STARTS[zone_name]
 	player.city = city
 	add_child(ambiance)
 	add_child(city)
@@ -47,7 +50,7 @@ func _ready() -> void:
 func load_city() -> bool:
 	var found := city.find_tiles()
 	if found.is_empty():
-		return fail("Aucune tuile dans %s.\nVoir docs/PIPELINE.md pour les générer." % city.zone_dir())
+		return fail("Aucune tuile dans %s.\nVoir docs/PIPELINE.md pour les générer." % city.data_dir)
 	var missing := found.keys().filter(func(path: String) -> bool:
 		return TileCache.read(TileCache.folder(city.data_dir, path)).is_empty())
 	for i in missing.size():
@@ -59,21 +62,21 @@ func load_city() -> bool:
 			return fail("Tuile illisible : %s\nVoir docs/PIPELINE.md pour la générer." % missing[i])
 
 	add_child(water)
-	if city.zone.unified_water:
-		water.setup(ambiance.environment)
-	else:
-		water.set_process(false)
+	water.setup(ambiance.environment)
 	city.set_focus(start_point())
 	for path: String in found:
-		city.add_tile(path, found[path])
-		if city.zone.unified_water:
-			city.tiles[-1].scene_ready.connect(func(tile: CityTile) -> void:
+		var added := city.add_tile(path, found[path])
+		if found[path].mirror:
+			added.scene_ready.connect(func(tile: CityTile) -> void:
 				var mesh := tile.get_child(0).get_node_or_null("Water")
 				if mesh:
 					water.add_mesh(mesh))
 	city.load_streets()
-	city.add_limits()
 	city.find_bridge_ends()
+	add_child(horizon)
+	horizon.set_process(horizon.setup(city))
+	add_child(railway)
+	railway.set_process(railway.setup(city))
 	await wait_for_city()
 	hud.loading.hide()
 	return true
@@ -95,14 +98,19 @@ func wait_for_city() -> void:
 
 func start_point() -> Vector3:
 	var save := ConfigFile.new()
-	if "--essai" not in OS.get_cmdline_user_args() and save.load(save_path()) == OK:
+	if "--essai" not in OS.get_cmdline_user_args() and "--zone" not in OS.get_cmdline_user_args() and save.load(save_path()) == OK:
 		return save.get_value("joueur", "position")
 	return city.zone.start
 
 
 func _process(_delta: float) -> void:
-	if playing:
-		city.set_focus(player.global_position)
+	if not playing:
+		return
+	city.set_focus(player.global_position)
+	if railway.is_processing():
+		offer = railway.offer()
+		hud.offer.text = offer.get("text", "")
+		hud.clock.text = Timetable.clock(railway.time)
 
 
 func fail(text: String) -> bool:
@@ -114,12 +122,11 @@ func fail(text: String) -> bool:
 
 
 func start_game(resume: bool) -> void:
-	if city.zone.unified_water:
-		player.water_level = water.level
+	player.water_level = water.level
 	player.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(player)
 	var save := ConfigFile.new()
-	if resume and save.load(save_path()) == OK:
+	if resume and "--zone" not in OS.get_cmdline_user_args() and save.load(save_path()) == OK:
 		player.place(save.get_value("joueur", "position") + Vector3.UP * 0.1, save.get_value("joueur", "direction"))
 		character = save.get_value("joueur", "personnage", "")
 	else:
@@ -127,6 +134,8 @@ func start_game(resume: bool) -> void:
 	choose_character(0)
 	player.character_change_requested.connect(choose_character.bind(1))
 	player.fell_in_water.connect(hud.show_message.bind("Plouf ! Retour sur la berge."))
+	railway.player = player
+	railway.message.connect(hud.show_message)
 	hud.resumed.connect(set_paused.bind(false))
 	hud.restarted.connect(func() -> void:
 		player.set_flying(false)
@@ -156,13 +165,37 @@ func choose_character(step: int) -> void:
 
 
 func save_path() -> String:
-	return "user://partie_%s.cfg" % zone_name
+	return "user://partie_lyon.cfg"
 
 
 func go_to_start() -> void:
+	if railway.boarded:
+		railway.put_down(player.last_dry)
 	if not city.has_ground(city.zone.start, 5.0):
 		await load_around(city.zone.start)
 	player.place(ground_below(city.zone.start + Vector3.UP * 5), city.zone.start_yaw)
+
+
+## E : monter ou descendre. N : avancer l'heure jusqu'au prochain train ou au prochain arrêt.
+func use_transport(key: Key) -> void:
+	match [key, offer.get("action", "")]:
+		[KEY_E, "monter"]:
+			railway.board()
+		[KEY_E, "descendre"]:
+			railway.leave()
+		[KEY_N, "attendre"], [KEY_N, "suivante"], [KEY_N, "descendre"]:
+			if railway.boarded and railway.next_stop() < 0:
+				return
+			var was_playing := playing
+			playing = false
+			railway.set_process(false)
+			var there := railway.skip()
+			hud.loading.show()
+			city.set_focus(there)
+			await wait_for_city()
+			hud.loading.hide()
+			railway.set_process(true)
+			playing = was_playing
 
 
 ## Écran de chargement pendant un saut vers un lieu éloigné.
@@ -212,3 +245,5 @@ func _input(event: InputEvent) -> void:
 	if playing and event.is_action_pressed("ui_cancel"):
 		set_paused(not get_tree().paused)
 		get_viewport().set_input_as_handled()
+	elif playing and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_E, KEY_N]:
+		use_transport(event.keycode)

@@ -27,6 +27,9 @@ var first_person := false
 var flying := false
 var last_dry := Vector3.ZERO
 var dry_time := 0.0
+var vehicle := false  # à bord d'un train : la position vient de railway.gd
+var outside := false  # vue extérieure du train
+var in_tunnel := false
 
 var arm := SpringArm3D.new()
 var camera := Camera3D.new()
@@ -66,7 +69,7 @@ func _ready() -> void:
 	arm.add_excluded_object(get_rid())
 	add_child(arm)
 	camera.near = 0.1
-	camera.far = 5000
+	camera.far = 16000
 	camera.fov = 65
 	arm.add_child(camera)
 	camera.make_current()
@@ -92,12 +95,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_V:
-				first_person = not first_person
+				if vehicle:  # derrière le personnage, par ses yeux, de l'extérieur
+					var next := 0 if outside else 2 if first_person else 1
+					first_person = next == 1
+					outside = next == 2
+				else:
+					first_person = not first_person
 				update_view()
 			KEY_P:
 				character_change_requested.emit()
 			KEY_F:
-				set_flying(not flying)
+				if not vehicle:
+					set_flying(not flying)
 
 
 func set_flying(value: bool) -> void:
@@ -111,12 +120,49 @@ func set_flying(value: bool) -> void:
 
 func update_view() -> void:
 	var hide_body := first_person or flying
-	arm.spring_length = 0.0 if hide_body else 3.0
-	camera.h_offset = 0.0 if hide_body else SHOULDER
+	var away := 24.0 if outside and not in_tunnel else 1.5 if vehicle else 3.0
+	arm.spring_length = 0.0 if hide_body else away
+	camera.h_offset = 0.0 if hide_body or vehicle else SHOULDER
 	body.visible = not hide_body
 
 
+func enter_vehicle(yaw: float) -> void:
+	vehicle = true
+	outside = false
+	velocity = Vector3.ZERO
+	last_dry = global_position
+	arm.rotation = Vector3(-0.05, yaw, 0)
+	body.rotation.y = yaw
+	update_view()
+
+
+func leave_vehicle(at: Vector3) -> void:
+	vehicle = false
+	outside = false
+	in_tunnel = false
+	place(at, arm.rotation.y)
+	update_view()
+
+
+## Vitesse de marche voulue, dans le repère du monde.
+func ride_input() -> Vector3:
+	var input := Input.get_vector("gauche", "droite", "avancer", "reculer")
+	return Basis(Vector3.UP, arm.rotation.y) * Vector3(input.x, 0, input.y) * WALK_SPEED
+
+
+func ride(at: Vector3, delta: float) -> void:
+	global_position = at
+	var direction := ride_input()
+	if direction.length() > 0.1:
+		body.rotation.y = lerp_angle(body.rotation.y, atan2(-direction.x, -direction.z), 12.0 * delta)
+	body.animate(delta, direction.length(), true)
+	if outside and (arm.spring_length > 10.0) == in_tunnel:
+		update_view()
+
+
 func _physics_process(delta: float) -> void:
+	if vehicle:
+		return
 	var input := Input.get_vector("gauche", "droite", "avancer", "reculer")
 	if flying:
 		var direction := arm.basis * Vector3(input.x, 0, input.y)
@@ -142,7 +188,11 @@ func _physics_process(delta: float) -> void:
 	if direction.length() > 0.1:
 		body.rotation.y = lerp_angle(body.rotation.y, atan2(-direction.x, -direction.z), 12.0 * delta)
 	climb_step(delta)
+	var before := global_position
 	move_and_slide()
+	if not city.covers(global_position + velocity.normalized()):  # bord du monde construit
+		global_position = Vector3(before.x, global_position.y, before.z)
+		velocity = Vector3(0, velocity.y, 0)
 	body.animate(delta, Vector2(velocity.x, velocity.z).length(), is_on_floor())
 
 	# Second cas : passé sous le sol, par exemple après une sauvegarde faite avec d'autres tuiles

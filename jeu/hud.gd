@@ -6,11 +6,13 @@ signal resumed
 signal restarted
 signal quit_requested
 
-const HELP := "ZQSD : se déplacer   Maj : courir   Espace : sauter   V : 1re / 3e personne   P : personnage   F : caméra libre   Échap : pause"
+const HELP := "ZQSD : se déplacer   Maj : courir   Espace : sauter   V : vue   P : personnage   F : caméra libre   Échap : pause"
 
 var street := make_label(26)
 var message := make_label(20)
 var help := make_label(15)
+var offer := make_label(22)  # ce que le joueur peut faire ici
+var clock := make_label(22)
 var menu := CenterContainer.new()
 var loading := ColorRect.new()
 var loading_text := make_label(24)
@@ -22,6 +24,10 @@ func _ready() -> void:
 	anchor(message, false, 70)
 	help.text = HELP
 	anchor(help, true, 16)
+	anchor(offer, true, 90)
+	anchor(clock, false, 20)
+	clock.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	clock.offset_right = -24
 
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 12)

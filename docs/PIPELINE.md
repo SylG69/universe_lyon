@@ -47,6 +47,18 @@ blender --background --python tools/blender/batch_textured_to_glb.py -- --zone f
 
 Fleurieux-sur-l'Arbresle (bourg et halte, 1 × 2 km, `z_offset` 240) est rangée dans `data/zones/fleurieux/`, avec la même organisation que `data/`.
 
+La zone `ligne` n'est pas un rectangle : ses 68 tuiles bordent la voie ferrée entre Lyon et Fleurieux, là où elle est à l'air libre. Elle a besoin de `data/rail/ligne.json` ([FERROVIAIRE.md](FERROVIAIRE.md)), et son relief (1 m) et ses photos (24 cm) sont moins fins.
+
+```bash
+python tools/ign/fetch_rail.py
+python tools/rail/prepare_voie.py                        # voie, quais et trains pour le jeu
+python tools/ign/fetch_ign_tiles.py --zone ligne
+python tools/blender/batch_textured_to_glb.py --zone ligne
+python tools/ign/fetch_horizon.py                        # relief lointain, commun à tout le jeu
+```
+
+Le jeu réunit les trois zones en un seul monde, à l'origine de Lyon (`City.SOURCES`).
+
 - Elle est à l'ouest de `GRID_ORIGIN` : les numéros de tuiles en X sont négatifs (`tile_x-4_y55`).
 - Hors Métropole, pas de maquettes : volumes simples et ponts de la BD TOPO sous la photo aérienne.
 - Étangs étagés : un niveau mesuré par plan d'eau permanent ; les bassins intermittents restent à sec.
@@ -134,7 +146,7 @@ Toute la ville ne tient pas en mémoire vidéo : une tuile dense pèse jusqu'à 
 
 | Élément | Présent |
 | --- | --- |
-| Géométrie, simplifiée automatiquement au loin | toute la zone |
+| Géométrie, simplifiée automatiquement au loin | jusqu'à 4 km ; au-delà, relief lointain seul |
 | Photos en pleine finesse | tuiles à moins de 90 m |
 | Photos au quart, puis au huitième | jusqu'à 600 m, puis au-delà |
 | Collisions, par carrés de 100 m | à moins de 130 m |

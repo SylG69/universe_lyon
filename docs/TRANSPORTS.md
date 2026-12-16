@@ -75,4 +75,4 @@ Emprise X 841500–842500, Y 6519000–6520000.
 | Fourvière | F2 | 30215 (841559,3 ; 6519688,6) | 1 |
 | Bellecour | A, D | A : 30103 (842474,8 ; 6519212,0), 46051 (842493,4 ; 6519204,1) | 9, dont 2 dans la zone |
 
-Juste en dehors : quais D de Bellecour (30201 et 30202, 35 à 40 m à l'est), gare Saint-Paul (841981,7 ; 6520139,2, 139 m au nord). Saint-Just, terminus de F1, est aussi hors zone, à l'ouest. Aucun arrêt de tramway dans la zone.
+La zone a été agrandie depuis (X 840000–843000, Y 6519000–6522000) ; cette liste n'a pas été recalculée. Juste en dehors de l'ancienne : quais D de Bellecour (30201 et 30202, 35 à 40 m à l'est), gare Saint-Paul (841981,7 ; 6520139,2, 139 m au nord). Saint-Just, terminus de F1, est aussi hors zone, à l'ouest. Aucun arrêt de tramway dans la zone.
