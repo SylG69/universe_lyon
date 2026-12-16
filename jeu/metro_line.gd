@@ -9,7 +9,11 @@ const LAYER := 2  # collisions du sous-sol, à part : des fondations de la maque
 const WAY := 1.7  # m entre l'axe du tunnel et celui d'une voie
 const EDGE := 3.2  # bord du quai
 const WALL := 7.2
-const TUNNEL := 3.9
+const MARGIN := 2.2  # de l'axe d'une voie à la paroi du tunnel
+const CENTRAL_WAY := 5.0  # écart des voies autour d'un quai central
+const CENTRAL_EDGE := 3.5
+const SPREADING := 60.0  # m pour écarter les voies avant un quai central
+const CENTRAL_STAIR := 1.2  # demi-largeur de l'escalier d'un quai central
 const PLATFORM := 1.1  # au niveau du plancher des rames
 const CEILING := 4.3
 const HALL := 4.6  # sol de la mezzanine, où arrivent les ascenseurs
@@ -38,11 +42,16 @@ func setup_line(name_: String, data: Dictionary, city: City, shared: Dictionary)
 	materials = shared.merged({"ligne": Track.flat_material(color, 0.5)})
 	for p: Array in data.points:
 		mains.append(city.to_local_position(p[0], p[1], p[2]))
-		offsets.append(0.0)
+		offsets.append(WAY)
 	for i in mains.size():
 		var along := mains[mini(i + 1, mains.size() - 1)] - mains[maxi(i - 1, 0)]
 		sides.append(Vector3(-along.z, 0, along.x).normalized())
 	length = (mains.size() - 1) * step
+	for i in stations.size():
+		if is_central(i):
+			for k in mains.size():
+				var far := (absf(k * step - stations[i].s) - half - step) / SPREADING
+				offsets[k] = maxf(offsets[k], lerpf(CENTRAL_WAY, WAY, smoothstep(0.0, 1.0, far)))
 	build_tunnel()
 	for i in stations.size():
 		build_station(i, city)
@@ -50,7 +59,21 @@ func setup_line(name_: String, data: Dictionary, city: City, shared: Dictionary)
 
 ## Contrairement au train, les deux voies sont de part et d'autre de la courbe.
 func corner(i: int, way: int) -> Vector3:
-	return mains[i] + sides[i] * (WAY if way == 0 else -WAY)
+	return mains[i] + sides[i] * (offsets[i] if way == 0 else -offsets[i])
+
+
+func is_central(station: int) -> bool:
+	return stations[station].get("central", false)
+
+
+## Où se tenir sur le quai de cette voie, en x.
+func stand(station: int, way: int) -> float:
+	return (2.6 if is_central(station) else 4.2) * (1.0 if way == 0 else -1.0)
+
+
+## De l'axe du tunnel à sa paroi.
+func tunnel_half(s: float) -> float:
+	return point(s, 0).distance_to(point(s, 1)) / 2 + MARGIN
 
 
 func center(s: float) -> Vector3:
@@ -170,12 +193,14 @@ func next_departures(station: int, way: int, time: float) -> Array:
 # ---------------------------------------------------------------- Dessin
 
 func build_tunnel() -> void:
-	const SHAPE: Array[Vector2] = [Vector2(-TUNNEL, -0.3), Vector2(-TUNNEL, 3.3), Vector2(-2.9, CEILING), Vector2(2.9, CEILING),
-		Vector2(TUNNEL, 3.3), Vector2(TUNNEL, -0.3)]
-	const BED: Array[Vector2] = [Vector2(-TUNNEL, -0.2), Vector2(TUNNEL, -0.2)]
+	# Points du profil : (écart à la paroi, hauteur), à gauche puis à droite
+	const SHAPE: Array[Vector3] = [Vector3(-1, 0, -0.3), Vector3(-1, 0, 3.3), Vector3(-1, 1, CEILING), Vector3(1, 1, CEILING),
+		Vector3(1, 0, 3.3), Vector3(1, 0, -0.3)]
+	const BED: Array[Vector3] = [Vector3(-1, 0, -0.2), Vector3(1, 0, -0.2)]
 	var ring := func(s: float, shape: Array) -> Array:
 		var origin := center(s)
-		return shape.map(func(p: Vector2) -> Vector3: return origin + right(s) * p.x + Vector3.UP * p.y)
+		var wide := tunnel_half(s)
+		return shape.map(func(p: Vector3) -> Vector3: return origin + right(s) * p.x * (wide - p.y) + Vector3.UP * p.z)
 	var in_station := func(s: float) -> bool:
 		return stations.any(func(station: Dictionary) -> bool: return absf(s - station.s) < half - 0.01)
 	var cuts: Array[float] = []
@@ -195,7 +220,7 @@ func build_tunnel() -> void:
 			loft("tunnel", ring.call(a, SHAPE), ring.call(b, SHAPE))
 			if k % 4 == 0:
 				for side: float in [-1.0, 1.0]:
-					box("lampe", center(a) + right(a) * side * (TUNNEL - 0.05) + Vector3.UP * 2.6, right(a) * 0.04, Vector3.UP * 0.08,
+					box("lampe", center(a) + right(a) * side * (tunnel_half(a) - 0.05) + Vector3.UP * 2.6, right(a) * 0.04, Vector3.UP * 0.08,
 						Vector3.UP.cross(right(a)) * 0.35)
 		for way in 2:
 			var p := point(a, way)
@@ -230,36 +255,49 @@ func across(station: int, material: String, u: float, x0: float, x1: float, low:
 	face(station, material, [Vector3(u, x0, low), Vector3(u, x1, low), Vector3(u, x1, high), Vector3(u, x0, high)])
 
 
+## Quais latéraux : deux escaliers le long des murs. Quai central : un seul au milieu, dessiné en deux moitiés.
 func build_station(index: int, city: City) -> void:
+	var central := is_central(index)
+	var edge := CENTRAL_EDGE if central else EDGE
+	var back := 0.0 if central else WALL
+	var band := edge + (-0.45 if central else 0.45)
+	var stair: Array[float] = stair_span(index)
+	var partition := stair[1] if central else stair[0]
+	var rest: Array[float] = [0.0, stair[0]]
+	if central:
+		rest = [stair[1], WALL]
 	for side: float in [-1.0, 1.0]:
 		var x := func(value: float) -> float: return value * side
 		# Quai
-		slab(index, "bande", -half, half, x.call(EDGE), x.call(EDGE + 0.45), PLATFORM)
-		slab(index, "quai", -half, half, x.call(EDGE + 0.45), x.call(WALL), PLATFORM)
-		wall(index, "beton", -half, half, x.call(EDGE), -0.3, PLATFORM)
-		wall(index, "mur", -half, half, x.call(WALL), PLATFORM, CEILING)
+		slab(index, "bande", -half, half, x.call(edge), x.call(band), PLATFORM)
+		slab(index, "quai", -half, half, x.call(band), x.call(back), PLATFORM)
+		wall(index, "beton", -half, half, x.call(edge), -0.3, PLATFORM)
+		wall(index, "mur", -half, half, x.call(WALL), -0.3 if central else PLATFORM, CEILING)
 		wall(index, "ligne", -half, half, x.call(WALL - 0.02), 2.75, 2.95)
 		for end: float in [-half, half]:
-			across(index, "mur", end, x.call(EDGE), x.call(WALL), -0.3, CEILING)
+			across(index, "mur", end, x.call(edge), x.call(back), -0.3, CEILING)
+			if central:  # angle laissé par la voûte du tunnel
+				face(index, "mur", [Vector3(end, x.call(WALL), 3.3), Vector3(end, x.call(WALL), CEILING),
+					Vector3(end, x.call(WALL - 1), CEILING), Vector3(end, x.call(WALL - 1), CEILING)])
 		# Plafond des quais, ouvert au-dessus de l'escalier
 		slab(index, "plafond", -half, HALL_HALF, 0.0, x.call(WALL), CEILING)
-		slab(index, "plafond", HALL_HALF, half, 0.0, x.call(STAIR_INNER), CEILING)
-		slab(index, "plafond", STAIR_TOP_END, half, x.call(STAIR_INNER), x.call(WALL), CEILING)
+		slab(index, "plafond", HALL_HALF, half, x.call(rest[0]), x.call(rest[1]), CEILING)
+		slab(index, "plafond", STAIR_TOP_END, half, x.call(stair[0]), x.call(stair[1]), CEILING)
 		# Volume de l'escalier
-		face(index, "plafond", [Vector3(HALL_HALF, x.call(STAIR_INNER), 7.35), Vector3(STAIR_TOP_END, x.call(STAIR_INNER), CEILING),
-			Vector3(STAIR_TOP_END, x.call(WALL), CEILING), Vector3(HALL_HALF, x.call(WALL), 7.35)])
-		for along: float in [STAIR_INNER, WALL]:
+		face(index, "plafond", [Vector3(HALL_HALF, x.call(stair[0]), 7.35), Vector3(STAIR_TOP_END, x.call(stair[0]), CEILING),
+			Vector3(STAIR_TOP_END, x.call(stair[1]), CEILING), Vector3(HALL_HALF, x.call(stair[1]), 7.35)])
+		for along: float in ([stair[1]] if central else stair):
 			face(index, "mur", [Vector3(HALL_HALF, x.call(along), CEILING), Vector3(STAIR_TOP_END, x.call(along), CEILING),
 				Vector3(STAIR_TOP_END, x.call(along), CEILING), Vector3(HALL_HALF, x.call(along), 7.35)])
-		wall(index, "mur", HALL_HALF, STAIR_END, x.call(STAIR_INNER), PLATFORM, CEILING)
-		across(index, "mur", HALL_HALF, x.call(STAIR_INNER), x.call(WALL), PLATFORM, CEILING)
+		wall(index, "mur", HALL_HALF, STAIR_END, x.call(partition), PLATFORM, CEILING)
+		across(index, "mur", HALL_HALF, x.call(stair[0]), x.call(stair[1]), PLATFORM, CEILING)
 		# Mezzanine
 		slab(index, "quai", -HALL_HALF, HALL_HALF, 0.0, x.call(WALL), HALL)
 		slab(index, "plafond", -HALL_HALF, HALL_HALF, 0.0, x.call(WALL), HALL_TOP)
 		wall(index, "mur", -HALL_HALF, HALL_HALF, x.call(WALL), HALL, HALL_TOP)
 		across(index, "mur", -HALL_HALF, 0.0, x.call(WALL), HALL, HALL_TOP)
-		across(index, "mur", HALL_HALF, 0.0, x.call(STAIR_INNER), HALL, HALL_TOP)
-		across(index, "mur", HALL_HALF, x.call(STAIR_INNER), x.call(WALL), 7.35, HALL_TOP)
+		across(index, "mur", HALL_HALF, x.call(rest[0]), x.call(rest[1]), HALL, HALL_TOP)
+		across(index, "mur", HALL_HALF, x.call(stair[0]), x.call(stair[1]), 7.35, HALL_TOP)
 	var shell := flush(250.0)
 	city.add_collision(shell)
 	shell.get_child(0).collision_layer = LAYER
@@ -270,25 +308,38 @@ func build_station(index: int, city: City) -> void:
 			var top := lerpf(HALL, PLATFORM, (k + 1.0) / STEPS)
 			var a := lerpf(HALL_HALF, STAIR_END, float(k) / STEPS)
 			var b := lerpf(HALL_HALF, STAIR_END, (k + 1.0) / STEPS)
-			slab(index, "marche", a, b, x.call(STAIR_INNER), x.call(WALL), top)
-			across(index, "bande", a, x.call(STAIR_INNER), x.call(WALL), top, top + (HALL - PLATFORM) / STEPS)
+			slab(index, "marche", a, b, x.call(stair[0]), x.call(stair[1]), top)
+			across(index, "bande", a, x.call(stair[0]), x.call(stair[1]), top, top + (HALL - PLATFORM) / STEPS)
 	furnish(index)
 	var node := flush(250.0, self, false)
 	node.name = "Mobilier%d" % index
 	ramp(index)
 
 
+## Largeur de l'escalier de chaque côté de l'axe, en x.
+func stair_span(index: int) -> Array[float]:
+	var span: Array[float] = [0.0, CENTRAL_STAIR]
+	if not is_central(index):
+		span = [STAIR_INNER, WALL]
+	return span
+
+
 ## Sols épais et pentes invisibles le long des escaliers : on y marche sans buter sur chaque marche.
 func ramp(index: int) -> void:
+	var central := is_central(index)
+	var stair := stair_span(index)
+	var partition := stair[1] if central else stair[0]
+	var platforms_: Array = [[-CENTRAL_EDGE, CENTRAL_EDGE]] if central else [[-WALL, -EDGE], [EDGE, WALL]]
+	for span: Array in platforms_:
+		solid(index, [Vector2(-half, PLATFORM), Vector2(half, PLATFORM), Vector2(half, -0.5), Vector2(-half, -0.5)], span[0], span[1])
 	solid(index, [Vector2(-HALL_HALF, HALL), Vector2(HALL_HALF, HALL), Vector2(HALL_HALF, HALL - 0.28), Vector2(-HALL_HALF, HALL - 0.28)], -WALL, WALL)
-	solid(index, [Vector2(-half, -0.2), Vector2(half, -0.2), Vector2(half, -0.8), Vector2(-half, -0.8)], -EDGE, EDGE)
+	solid(index, [Vector2(-half, -0.2), Vector2(half, -0.2), Vector2(half, -0.8), Vector2(-half, -0.8)], -WALL, WALL)
 	for side: float in [-1.0, 1.0]:
-		solid(index, [Vector2(-half, PLATFORM), Vector2(half, PLATFORM), Vector2(half, -0.5), Vector2(-half, -0.5)], side * EDGE, side * WALL)
-		solid(index, [Vector2(HALL_HALF, HALL), Vector2(STAIR_END, PLATFORM), Vector2(HALL_HALF, PLATFORM)], side * STAIR_INNER, side * WALL)
+		solid(index, [Vector2(HALL_HALF, HALL), Vector2(STAIR_END, PLATFORM), Vector2(HALL_HALF, PLATFORM)], side * stair[0], side * stair[1])
 		# Murs lisses, 3 cm devant le dessin : on s'accroche parfois aux arêtes internes d'un maillage
 		solid(index, [Vector2(HALL_HALF, PLATFORM), Vector2(STAIR_END, PLATFORM), Vector2(STAIR_END, CEILING), Vector2(HALL_HALF, HALL_TOP)],
-			side * (STAIR_INNER - 0.03), side * (STAIR_INNER + 0.03))
-		solid(index, [Vector2(-half, PLATFORM), Vector2(half, PLATFORM), Vector2(half, HALL_TOP), Vector2(-half, HALL_TOP)],
+			side * (partition - 0.03), side * (partition + 0.03))
+		solid(index, [Vector2(-half, -0.5), Vector2(half, -0.5), Vector2(half, HALL_TOP), Vector2(-half, HALL_TOP)],
 			side * (WALL - 0.03), side * (WALL + 0.3))
 
 
@@ -313,29 +364,32 @@ func furnish(index: int) -> void:
 	var side_axis := right(s)
 	var along := Vector3.UP.cross(side_axis)
 	var up := Vector3.UP
+	var central := is_central(index)
+	var bench_x := 0.3 if central else WALL - 0.35  # dos à dos, ou contre le mur
 	for side: float in [-1.0, 1.0]:
 		var x := func(value: float) -> float: return value * side
 		# Rampes lumineuses, bancs adossés au mur
 		var u := -half + 3.0
 		while u < half - 2.0:
-			if u < HALL_HALF - 1 or u > 13.5:
-				box("neon", spot(index, u, x.call(4.6), CEILING - 0.06), side_axis * 0.09, up * 0.04, along * 1.2)
+			if central or u < HALL_HALF - 1 or u > 13.5:
+				box("neon", spot(index, u, x.call(2.4 if central else 4.6), CEILING - 0.06), side_axis * 0.09, up * 0.04, along * 1.2)
 			u += 3.4
 		for bench: float in [-half + 6.0, -4.0]:
-			box("bois", spot(index, bench, x.call(WALL - 0.35), PLATFORM + 0.45), side_axis * 0.25, up * 0.04, along * 1.1)
-			box("acier", spot(index, bench, x.call(WALL - 0.35), PLATFORM + 0.2), side_axis * 0.06, up * 0.22, along * 0.9)
+			box("bois", spot(index, bench, x.call(bench_x), PLATFORM + 0.45), side_axis * 0.25, up * 0.04, along * 1.1)
+			box("acier", spot(index, bench, x.call(bench_x), PLATFORM + 0.2), side_axis * 0.06, up * 0.22, along * 0.9)
 		for sign_u: float in [-half + 9.5, 0.5]:
 			box("panneau", spot(index, sign_u, x.call(WALL - 0.04), 2.25), side_axis * 0.03, up * 0.3, along * 1.7)
 			write(stations[index].nom, spot(index, sign_u, x.call(WALL - 0.08), 2.25), -side_axis * side, 64, 3.1)
 		for lamp_u: float in [-half * 0.6, 2.0, half * 0.75]:
-			lamp(spot(index, lamp_u, x.call(5.0), 3.7), 9.0, 0.7)
+			lamp(spot(index, lamp_u, x.call(2.6 if central else 5.0), 3.7), 9.0, 0.7)
 	for k in 3:
 		for x: float in [-3.2, 3.2]:
 			box("neon", spot(index, -5.0 + 5.0 * k, x, HALL_TOP - 0.05), side_axis * 1.1, up * 0.04, along * 0.09)
 		lamp(spot(index, -5.0 + 5.0 * k, 0, HALL_TOP - 0.6), 10.0, 0.6)
-	# Plaque de la ligne, au-dessus des escaliers
-	box("ligne", spot(index, HALL_HALF - 0.05, 0, 6.6), side_axis * 0.5, up * 0.45, along * 0.03)
-	write(line_name, spot(index, HALL_HALF - 0.1, 0, 6.6), -along, 120, 0.7)
+	# Plaque de la ligne, au-dessus des escaliers ou à côté
+	var plate := CENTRAL_STAIR + 1.0 if central else 0.0
+	box("ligne", spot(index, HALL_HALF - 0.05, plate, 6.6), side_axis * 0.5, up * 0.45, along * 0.03)
+	write(line_name, spot(index, HALL_HALF - 0.1, plate, 6.6), -along, 120, 0.7)
 
 
 func lamp(place: Vector3, reach: float, energy: float) -> void:

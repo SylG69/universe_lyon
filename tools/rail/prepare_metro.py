@@ -26,6 +26,7 @@ SLOPE = 0.4  # pente la plus raide, atteinte seulement par les funiculaires
 TAIL = 250.0  # m de tunnel après la dernière station construite
 TAILS = {("C", "Hôtel de Ville"): 75.0, ("D", "Gare de Vaise"): 120.0}
 FUNICULAR_TAIL = 24.0
+CENTRAL = {("D", "Valmy"), ("D", "Bellecour"), ("D", "Grange Blanche")}  # un quai entre les deux voies
 F2_SHIFT = (10.0, 50.0)  # m : à Vieux Lyon, F1 et F2 partent du même point ; on écarte leurs stations
 # caisses, longueur d'une caisse, m/s, m/s² ; longueurs arrondies des rames réelles, sauf funiculaires (choisie)
 STOCK = {"A": (3, 17.4, 20.0, 1.0), "C": (2, 17.4, 14.0, 1.0), "D": (2, 17.4, 20.0, 1.0),
@@ -327,7 +328,7 @@ def main():
             "caisses": count, "caisse": length, "vitesse": speed, "acceleration": acceleration,
             "quai": half_platform(name), "pas": STEP,
             "points": [[round(float(v), 3) for v in p] for p in zip(x, y, z)],
-            "stations": [{"nom": st["nom"], "s": round(p, 1), "brut": st["acces"]} for st, p in zip(stations, places)],
+            "stations": [{"nom": st["nom"], "s": round(p, 1), "central": (name, st["nom"]) in CENTRAL, "brut": st["acces"]} for st, p in zip(stations, places)],
             "missions": missions,
         }
     # Les accès d'une même station sont partagés entre ses lignes

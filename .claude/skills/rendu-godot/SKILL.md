@@ -41,7 +41,7 @@ Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
 - Un train est une fonction de l'heure (`Timetable.locate`) : avancer `railway.time` suffit à tout déplacer. Le métro lit la même heure.
 - Métro : `player.underground` désactive relief, eau et bords du monde ; la ville est masquée. Collisions du sous-sol sur la couche `MetroLine.LAYER` : des fondations de la maquette descendent dans les stations. Sols et murs longés : volumes pleins (`MetroLine.solid`), le joueur s'accroche aux arêtes d'un maillage.
 - Accès du métro en surface seuls : `-- --essai --metro --acces` ; noter ceux pris dans un mur dans `BLOCKED` (`prepare_metro.py`).
-- Essai du métro seul : `-- --essai --metro` ; ajouter `--rames` pour ne faire que les trajets, sans visiter les stations.
+- Essai du métro seul : `-- --essai --metro` ; ajouter `--rames` pour ne faire que les trajets et visiter les stations à quai central.
 - La tuile de départ (pont Bonaparte, `X24_Y38`) doit exister, sinon le jeu reste en pause et l'essai échoue.
 - Pas de sol hors de 130 m : avant de déplacer le joueur au loin, `await main.load_around(point)`.
 - Ne rien installer de lourd en une image : passer par `streamer.request`, qui étale le travail.

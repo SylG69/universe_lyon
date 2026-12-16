@@ -138,11 +138,15 @@ func build_kiosk(kiosk: Dictionary) -> void:
 func build_boards(line: MetroLine, station: int) -> void:
 	var side_axis := line.right(line.stations[station].s)
 	var along := Vector3.UP.cross(side_axis)
+	# Contre le mur, ou suspendus au-dessus du bord d'un quai central
+	var at := Vector2(MetroLine.WALL, 2.2)
+	if line.is_central(station):
+		at = Vector2(MetroLine.CENTRAL_EDGE - 0.2, 3.5)
 	for way in 2:
 		var side := 1.0 if way == 0 else -1.0
 		for u: float in [-line.half + 3.0, 4.6]:
-			line.box("ecran", line.spot(station, u, side * (MetroLine.WALL - 0.04), 2.2), side_axis * 0.03, Vector3.UP * 0.36, along * 1.2)
-			var label := line.write("", line.spot(station, u, side * (MetroLine.WALL - 0.08), 2.2), -side_axis * side, 34, 0.0)
+			line.box("ecran", line.spot(station, u, side * (at.x - 0.04), at.y), side_axis * 0.03, Vector3.UP * 0.36, along * 1.2)
+			var label := line.write("", line.spot(station, u, side * (at.x - 0.08), at.y), -side_axis * side, 34, 0.0)
 			label.modulate = Color(1.0, 0.78, 0.25)
 			boards.append([line, station, way, label])
 	line.flush(60.0, line, false)
@@ -203,11 +207,14 @@ func update_train(entry: Dictionary, place: Dictionary, time: float) -> void:
 		var stop: Array = info.arrets[place.stop]
 		opening = clampf(minf(t - stop[1] - 1.0, stop[2] - t - CLOSING + DOOR_TIME) / DOOR_TIME, 0.0, 1.0)
 	entry.train.set_doors(platform_side(entry), opening)
+	entry.train.set_doors(-platform_side(entry), 0.0)
 
 
 ## Côté du quai vu de la rame : 1 à droite, -1 à gauche.
 func platform_side(entry: Dictionary) -> int:
-	return (1 if int(mission(entry).voie) == 0 else -1) * int(mission(entry).sens)
+	var info := mission(entry)
+	var side := (1 if int(info.voie) == 0 else -1) * int(info.sens)
+	return -side if entry.stop >= 0 and entry.line.is_central(int(info.arrets[entry.stop][0])) else side
 
 
 # ---------------------------------------------------------------- Voyage
@@ -230,7 +237,7 @@ func carry_player(delta: float, seen: Dictionary) -> void:
 			return
 		if not line.is_funicular():
 			message.emit("Fin de la ligne construite : descente à %s." % line.stations[station].nom)
-		put_down(line, station, line.spot(station, 3.0, (5.0 if int(info.voie) == 0 else -5.0), MetroLine.PLATFORM + 0.1))
+		put_down(line, station, line.spot(station, 3.0, line.stand(station, int(info.voie)), MetroLine.PLATFORM + 0.1))
 		return
 	var train: MetroTrain = boarded.train
 	var angle := train.place_inside(seat.x, seat.y).basis.get_euler().y
@@ -254,7 +261,7 @@ func keep_off_track() -> void:
 	var p := line.local(at[1], player.global_position)
 	if p.z < 0.5:
 		message.emit("Attention : il est interdit de descendre sur les voies.")
-		player.place(line.spot(at[1], clampf(p.x, -line.half + 2, line.half - 2), 4.2 if p.y > 0 else -4.2, MetroLine.PLATFORM + 0.05), player.arm.rotation.y)
+		player.place(line.spot(at[1], clampf(p.x, -line.half + 2, line.half - 2), line.stand(at[1], 0 if p.y > 0 else 1), MetroLine.PLATFORM + 0.05), player.arm.rotation.y)
 	elif player.is_on_floor():
 		last_platform = player.global_position
 
@@ -412,8 +419,8 @@ func offer() -> Dictionary:
 	var line: MetroLine = at[0]
 	var p := line.local(at[1], player.global_position)
 	if p.z > 3.0:
-		return {"action": "", "text": "%s   —   escaliers vers les quais : %s à droite, %s à gauche" % [
-			line.stations[at[1]].nom, towards(line, 0), towards(line, 1)]}
+		return {"action": "", "text": "%s   —   %s : %s à droite, %s à gauche" % [
+			line.stations[at[1]].nom, "escalier vers le quai central" if line.is_central(at[1]) else "escaliers vers les quais", towards(line, 0), towards(line, 1)]}
 	var found := open_door()
 	if found:
 		return {"action": "monter", "text": "%s vers %s   —   E : monter" % [line.line_name, mission(found.entry).vers]}

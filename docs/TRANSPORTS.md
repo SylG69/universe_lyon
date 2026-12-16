@@ -23,7 +23,7 @@ Choisi pour le jeu, donc non conforme à la réalité :
 
 - **Fréquences** : régulières et provisoires (`INTERVALS`), de 5 h à 0 h 15. Les horaires TCL les remplaceront dès que `reseau.json` les contiendra, sauf pour les funiculaires.
 - **Profondeurs** et plan des stations, tous identiques : 12 m sous le sol, plus bas là où deux lignes se croisent.
-- **Quais** : toutes les stations ont deux quais latéraux. À faire plus tard : sur la ligne D, Valmy, Bellecour et Grange Blanche (pas encore construite) ont un quai central.
+- **Quais** : latéraux, sauf le quai central de Valmy et de Bellecour (ligne D), conforme à la réalité. La liste est `CENTRAL` dans `prepare_metro.py` ; Grange Blanche y figure déjà, pour quand la station sera construite. Les dimensions (quai de 7 m, voies écartées sur 60 m) sont choisies.
 - **Accès** : des ascenseurs, car le sol n'est pas percé. Ils sont déplacés si leur position tombe dans un bâtiment ou sur une chaussée.
 - **Tunnels** partout, même où la ligne est à l'air libre ; funiculaires à deux voies, quais de Vieux Lyon F2 décalés de 50 m.
 - Rames dessinées par le code.

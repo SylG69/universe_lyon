@@ -341,13 +341,16 @@ func take_metro() -> void:
 	for line in metro.lines:
 		check_metro(line)
 	var seen := {}
-	for kiosk: Dictionary in metro.kiosks if "--rames" not in OS.get_cmdline_user_args() else []:
+	for kiosk: Dictionary in metro.kiosks:
+		if "--rames" in OS.get_cmdline_user_args() and not kiosk.line.is_central(kiosk.station):
+			continue  # essai court : seulement les stations à quai central
 		if "--acces" in OS.get_cmdline_user_args() or "%s (%s)" % [kiosk.line.stations[kiosk.station].nom, kiosk.line.line_name] not in seen:
 			await visit(metro, kiosk, seen)
 	if "--acces" in OS.get_cmdline_user_args():
 		return
 	await ride_metro(metro, "D", "Gare de Vaise", "Bellecour", 0)
 	await ride_metro(metro, "D", "Bellecour", "Vieux Lyon", 1)
+	await ride_metro(metro, "D", "Valmy", "Gare de Vaise", 1)
 	await ride_metro(metro, "C", "Hénon", "Hôtel de Ville", 1)
 	await ride_metro(metro, "A", "Bellecour", "Hôtel de Ville", 0)
 	await ride_metro(metro, "F2", "Vieux Lyon", "Fourvière", -1)
@@ -390,15 +393,21 @@ func visit(metro: Metro, kiosk: Dictionary, seen: Dictionary) -> void:
 	check(metro.underground and metro.here() == [line, kiosk.station] and player.is_on_floor(), "       descente")
 	if name_ not in seen:
 		seen[name_] = true
-		for side: float in [1.0, -1.0]:
-			for p: Vector2 in [Vector2(2, 0), Vector2(4, side * 6.3), Vector2(16, side * 6.3), Vector2(17, side * 4.4), Vector2(2, side * 4.6)]:
+		var stair := 0.0 if line.is_central(kiosk.station) else 6.3
+		for way in 2:
+			var side := 1.0 if way == 0 else -1.0
+			var quay := line.stand(kiosk.station, way)
+			for p: Vector2 in [Vector2(2, 0), Vector2(4, side * stair), Vector2(16, side * stair), Vector2(17, quay), Vector2(2, quay)]:
 				if not await run_to(line.spot(kiosk.station, p.x, p.y, 0), 0.5):
 					check(false, "       bloqué vers %s en %s, vitesse %s, commande %s, à bord %s, vol %s, sol %s" % [p, line.local(kiosk.station, player.global_position),
 						player.velocity, Input.get_vector("gauche", "droite", "avancer", "reculer"), player.vehicle, player.flying, player.is_on_floor()])
 			await wait(0.3)
+			if way == 0 and line.is_central(kiosk.station):
+				player.arm.rotation.y = atan2(-line.right(line.stations[kiosk.station].s).z, line.right(line.stations[kiosk.station].s).x) + 0.3
+				await screenshot("quai_central_%s" % name_.to_snake_case().validate_filename())
 			check(player.is_on_floor() and absf(line.local(kiosk.station, player.global_position).z - MetroLine.PLATFORM) < 0.15,
 				"       quai atteint à pied : « %s »" % main.offer.get("text", ""))
-			for p: Vector2 in [Vector2(17, side * 4.4), Vector2(16.5, side * 6.3), Vector2(4.5, side * 6.3), Vector2(3, 0)]:
+			for p: Vector2 in [Vector2(17, quay), Vector2(16.5, side * stair), Vector2(4.5, side * stair), Vector2(3, 0)]:
 				await run_to(line.spot(kiosk.station, p.x, p.y, 0), 0.5)
 	for door: Dictionary in metro.doors:
 		if is_same(door.get("kiosk"), kiosk):
@@ -433,8 +442,7 @@ func catch_metro(metro: Metro, line_name: String, station_name: String, way: int
 	if way < 0:
 		var waits := [0, 1].map(func(w: int) -> float: return line.next_departures(station, w, main.railway.time)[0][0])
 		way = 0 if waits[0] <= waits[1] else 1
-	var side := 1.0 if way == 0 else -1.0
-	player.place(line.spot(station, 0.0, side * 4.4, MetroLine.PLATFORM + 0.1))
+	player.place(line.spot(station, 0.0, line.stand(station, way), MetroLine.PLATFORM + 0.1))
 	await wait(0.3)
 	if action() == "attendre":
 		await press(KEY_N)
