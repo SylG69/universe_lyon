@@ -24,6 +24,7 @@ La version texturée demande les archives de la Métropole (voir le skill `donne
 - `personnages.py` : personnages habillés et articulés (données MakeHuman, CC0), une recette par personnage dans `PERSONNAGES`.
 - `facades.py` : façades et toitures calculées, partagées par les maquettes et la BD TOPO. Le contrat avec les shaders du jeu est en tête du fichier.
 - `masking.py` : murs mitoyens ; avec `--photos`, efface les toits voisins imprimés sur les façades.
+- `vehicules.py` : véhicules dessinés par le code, une recette par véhicule dans `VEHICULES` (noms des objets et dimensions : `docs/VEHICULES.md`). Contrôle : `godot --path jeu --script captures_vehicule.gd -- metro_d`.
 - `citygml.py` : lecture des maquettes. `batch_textured_to_glb.py` : assemblage texturé.
 
 ## Règles
