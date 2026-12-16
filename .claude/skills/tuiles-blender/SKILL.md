@@ -21,6 +21,7 @@ La version texturée demande les archives de la Métropole (voir le skill `donne
 - `terrain.py` : sol, lit et plan d'eau. `roads.py` : rues et ponts simples.
 - `import_buildings_geojson.py` : volumes extrudés BD TOPO.
 - `personnages.py` : personnages habillés et articulés (données MakeHuman, CC0), une recette par personnage dans `PERSONNAGES`.
+- `vehicules.py` : véhicules dessinés par le code, une recette par véhicule dans `VEHICULES` (noms des objets et dimensions : `docs/VEHICULES.md`). Contrôle : `godot --path jeu --script captures_vehicule.gd -- metro_d`.
 - `citygml.py` : lecture des maquettes. `batch_textured_to_glb.py` : assemblage texturé.
 
 ## Règles
