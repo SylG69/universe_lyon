@@ -18,6 +18,7 @@ La version texturée demande les archives de la Métropole (voir le skill `donne
 
 ## Organisation
 
+- `leveling.py` : relief lissé et chaussées aplanies, utilisé par toutes les couches.
 - `terrain.py` : sol, lit et plan d'eau. `roads.py` : rues et ponts simples.
 - `import_buildings_geojson.py` : volumes extrudés BD TOPO.
 - `personnages.py` : personnages habillés et articulés (données MakeHuman, CC0), une recette par personnage dans `PERSONNAGES`.

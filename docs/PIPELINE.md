@@ -123,6 +123,7 @@ blender --background --python tools/blender/batch_terrain_and_buildings_to_glb.p
 - **Repère** : chaque tuile est centrée sur son propre offset ; le moteur la replace grâce à `tiles_offsets.json`. `Z_OFFSET` est commun à toute la ville.
 - **Raccords** : le terrain va d'un bord exact à l'autre de la tuile, donc deux voisines partagent les mêmes points de bord.
 - **Eau** ([`terrain.py`](../tools/blender/terrain.py)) : niveau mesuré par le LiDAR, lit creusé de 3 m. Un seul niveau pour toute la zone de Lyon : la Saône et le Rhône y sont à 5 cm près au même niveau (162,28 à 162,33 m). À revérifier avant d'agrandir encore.
+- **Relief préparé** ([`leveling.py`](../tools/blender/leveling.py)) : bruit du LiDAR lissé, sauf près de l'eau et des murs. Sous les rues carrossables, l'altitude est lissée le long de l'axe et constante en travers, avec 3 m de raccord. Chemins et escaliers ne sont pas aplanis.
 - **Rues** ([`roads.py`](../tools/blender/roads.py)) : largeur BD TOPO, plaquées sur le terrain. Tunnels et projets écartés.
 - **Ponts** : tablier et garde-corps, posés sur le terrain aux deux extrémités. Les altitudes BD TOPO des ponts ne sont pas fiables (certaines décrivent le quai).
 - **Orientation des faces** : Godot masque les faces vues de dos, Blender non. Contrôler tout nouveau maillage dans Godot.

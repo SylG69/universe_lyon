@@ -13,6 +13,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "blender"))
 import import_buildings_geojson as buildings  # noqa: E402
+import leveling  # noqa: E402
 import roads  # noqa: E402
 import terrain  # noqa: E402
 from projection import CC46, LAMBERT_93, cc46_to_lambert93  # noqa: E402
@@ -121,6 +122,76 @@ class PipelineTest(unittest.TestCase):
         for vertex in surface.data.vertices:
             self.assertEqual(vertex.co.z, 10 if vertex.co.x < 50 else 30)
         self.assertEqual({round(v.co.z) for v in ground.data.vertices}, {7, 10, 27, 30})
+
+
+class LevelingTest(unittest.TestCase):
+    BOUNDS = {"xmin": 0, "ymin": 0, "xmax": 100, "ymax": 100}
+
+    @staticmethod
+    def street(points, width=6.0):
+        return roads.Section({
+            "properties": {"nature": "Route à 1 chaussée", "largeur_de_chaussee": width, "position_par_rapport_au_sol": "0"},
+            "geometry": {"coordinates": [[x, y, 0] for x, y in points]}})
+
+    @staticmethod
+    def ground(height, x0=-50.0, x1=150.0):
+        """MNT de 50 cm avec 2 cm de bruit, le même partout où deux tuiles se recouvrent."""
+        noise = np.random.default_rng(1).normal(0, 0.02, (600, 800))
+        x, y = np.meshgrid(np.arange(x0 + 0.25, x1, 0.5), np.arange(-49.75, 150, 0.5))
+        rows, cols = np.round((y + 50) * 2).astype(int), np.round((x + 50) * 2).astype(int)
+        return terrain.Elevation.from_grid(height(x, y) + noise[rows, cols], x0 + 0.25, -49.75, 0.5, 0.5)
+
+    def level(self, height, streets, bodies=()):
+        raw = self.ground(height)
+        profiles = leveling.street_profiles(streets, {"t": {"tile_bounds": self.BOUNDS}}, lambda _: raw)
+        return leveling.prepare(raw, bodies, profiles)
+
+    def test_bumpy_street_becomes_flat_across_and_keeps_its_slope(self):
+        bumps = lambda x, y: 100 + 0.1 * x + 0.3 * np.sin(x * 1.3) * np.cos(y * 1.1)  # noqa: E731
+        result = self.level(bumps, [self.street([(0, 50), (100, 50)])])
+        along = np.arange(10, 91, 2.0)
+        across = np.array([result.sample_mesh(along, np.full(along.size, y)) for y in (47.0, 50.0, 53.0)])
+        self.assertLess(np.ptp(across, axis=0).max(), 0.01)
+        np.testing.assert_allclose(across[1], 100 + 0.1 * along, atol=0.1)
+
+    def test_wall_beside_the_street_is_kept(self):
+        quay = lambda x, y: np.where(y > 55, 105.0, 100.0)  # noqa: E731
+        result = self.level(quay, [self.street([(0, 50), (100, 50)])])
+        self.assertAlmostEqual(float(result.sample(50, 58)), 105, delta=0.2)
+        self.assertAlmostEqual(float(result.sample(50, 52)), 100, delta=0.1)
+
+    def test_river_is_not_filled_by_a_street(self):
+        water = [{"geometry": {"type": "Polygon", "coordinates": [square(0, 55, 100, 100)]}}]
+        result = self.level(lambda x, y: np.where(y > 54, 100.0, 100.8), [self.street([(0, 50), (100, 50)])],
+                            [(water, 100.0, 0)])
+        self.assertLess(float(result.sample(50, 58)), 100.1)
+        self.assertGreater(float(result.sample(50, 52)), 100.5)
+
+    def test_streets_meet_at_the_same_height(self):
+        raw = self.ground(lambda x, y: 100 + np.sin(x / 3) + np.cos(y / 4))
+        streets = [self.street([(0, 50), (50, 50)]), self.street([(50, 50), (100, 50)]), self.street([(50, 50), (50, 0)])]
+        a, b, c = leveling.street_profiles(streets, {"t": {"tile_bounds": self.BOUNDS}}, lambda _: raw)
+        self.assertAlmostEqual(a.z[-1], b.z[0])
+        self.assertAlmostEqual(a.z[-1], c.z[0])
+
+    def test_neighbouring_tiles_share_their_edge(self):
+        height = lambda x, y: 100 + 0.2 * np.sin(x) + 0.2 * np.cos(y)  # noqa: E731
+        west, east = self.ground(height), self.ground(height, 50.0, 250.0)
+        manifest = {"w": {"tile_bounds": self.BOUNDS}, "e": {"tile_bounds": {**self.BOUNDS, "xmin": 100, "xmax": 200}}}
+        profiles = leveling.street_profiles(
+            [self.street([(10, 20), (190, 80)])], manifest, {"w": west, "e": east}.get)
+        y = np.arange(0, 101, 2.0)
+        edge = [leveling.prepare(raw, [], profiles).sample(np.full(y.size, 100.0), y) for raw in (west, east)]
+        np.testing.assert_allclose(edge[0], edge[1], atol=1e-4)
+
+    def test_street_profile_continues_into_the_next_zone(self):
+        height = lambda x, y: 100 + 0.2 * np.sin(x) + 0.05 * x  # noqa: E731
+        raw = {"w": self.ground(height), "e": self.ground(height, 50.0, 250.0)}
+        east = {"tile_bounds": {**self.BOUNDS, "xmin": 100, "xmax": 200}}
+        manifests = {"w": {"tile_bounds": self.BOUNDS}}, {"w": {"tile_bounds": self.BOUNDS}, "e": east}
+        alone, both = (leveling.street_profiles([self.street([(0, 50), (200, 50)])], m, raw.get)[0] for m in manifests)
+        near_edge = alone.along <= 100
+        np.testing.assert_allclose(alone.z[near_edge], both.z[near_edge], atol=1e-3)
 
 
 class GlbTest(unittest.TestCase):
