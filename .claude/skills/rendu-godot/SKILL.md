@@ -13,6 +13,7 @@ godot --path jeu                             # jouer dans Lyon
 godot --path jeu -- --zone fleurieux         # commencer à Fleurieux, même monde
 godot --path jeu -- --essai                  # parcours automatique, data/rendus/jeu_essai_*.png, code 1 si échec
 godot --path jeu -- --captures               # vues fixes et images/s, data/rendus/jeu_*.png
+godot --path jeu -- --captures --sans-lod    # même chose sans simplification au loin, pour comparer
 ```
 
 Il faut un écran et une carte graphique : `--headless` ne produit pas d'image.
