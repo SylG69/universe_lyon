@@ -35,6 +35,7 @@ HEIGHT_PROP = "hauteur"
 DEFAULT_HEIGHT = 10.0
 # Altitude réelle du toit (BD TOPO) : prioritaire sur la hauteur quand le sol est en altitude réelle
 ROOF_ALTITUDE_PROP = "altitude_minimale_toit"
+UNDERSIDE_PROP = "altitude_dessous"  # partie de bâtiment au-dessus d'un passage (passages.py)
 
 # Décalage (offset) soustrait aux coordonnées X et Y du GeoJSON (en mètres)
 # Exemple : si votre GeoJSON est déjà recentré sur la tuile, laissez (0.0, 0.0)
@@ -136,9 +137,9 @@ def check_coordinates(data: dict, offset_x: float, offset_y: float):
         raise ValueError(f"Point à {far:.0f} m de l'origine : vérifier l'offset.")
 
 
-def read_roof_altitude(props: dict):
+def read_altitude(props: dict, name: str):
     try:
-        z = float(props.get(ROOF_ALTITUDE_PROP))
+        z = float(props.get(name))
     except (TypeError, ValueError):
         return None
     return z if math.isfinite(z) else None
@@ -179,12 +180,13 @@ def signed_area_2d(pts):
 
 
 def add_building(bm, layers, rings, height: float, sample_ground, roof_z=None, style=None,
-                 blind=False) -> tuple[int, bool]:
+                 blind=False, underside=None) -> tuple[int, bool]:
     """
     Ajoute un bâtiment ; rings[0] est anti-horaire, les trous sont horaires.
     Ainsi les normales des murs sortent toujours du volume, cours comprises.
     layers : couches « UVMap », « Grille » et « Color » décrites dans facades.py.
     roof_z, s'il est connu, fixe le toit ; sinon il est à height au-dessus du sol le plus bas.
+    underside : altitude du dessous d'une partie suspendue, qui ne touche pas le sol.
     Retourne (nombre de points hors terrain, True si le toit est complet).
     """
     misses = 0
@@ -207,18 +209,22 @@ def add_building(bm, layers, rings, height: float, sample_ground, roof_z=None, s
         ]
         z_top = max(min(hits, default=mean_z) + height if roof_z is None else roof_z, max(hits, default=mean_z) + MIN_WALL_HEIGHT)
 
-    top_verts = []
+    if underside is not None:
+        base_z = [[underside] * len(ring) for ring in rings]
+
+    top_verts, bottom_verts = [], []
     for ring, ring_z in zip(rings, base_z):
         bottom = [bm.verts.new((x, y, z)) for (x, y), z in zip(ring, ring_z)]
         top = [bm.verts.new((x, y, z_top)) for x, y in ring]
         top_verts.extend(top)
+        bottom_verts.extend(bottom)
 
         for i in range(len(ring)):
             j = (i + 1) % len(ring)
             face = bm.faces.new((bottom[i], bottom[j], top[j], top[i]))
             face.material_index = 0
             corners = np.array([v.co[:] for v in face.verts])
-            foot = min(ring_z[i], ring_z[j]) + (FOUNDATION_DEPTH if sample_ground else 0.0)
+            foot = min(ring_z[i], ring_z[j]) + (FOUNDATION_DEPTH if sample_ground and underside is None else 0.0)
             dress(face, *facades.wall_layout(corners, corners, foot, blind), style.wall)
 
     # Toit : triangulation qui laisse les cours ouvertes
@@ -241,6 +247,10 @@ def add_building(bm, layers, rings, height: float, sample_ground, roof_z=None, s
         roof_area += abs(area)
         face.material_index = 1
         dress(face, roof_uv[list(tri)], (covering, 0.0), facades.roof_color(style, covering))
+        if underside is not None:
+            face = bm.faces.new([bottom_verts[i] for i in reversed(tri)])
+            face.material_index = 1
+            dress(face, roof_uv[list(reversed(tri))], (facades.TERRACE, 0.0), facades.roof_color(style, facades.TERRACE))
 
     expected_area = sum(signed_area_2d(ring) for ring in rings)
     return misses, abs(roof_area - expected_area) <= 0.01 * abs(expected_area) + 0.01
@@ -297,10 +307,13 @@ def create_buildings_object(data: dict, name: str, collection, offset_x, offset_
     for feat in data.get("features", []):
         props = feat.get("properties") or {}
         height, from_data = read_height(props)
-        roof_z = read_roof_altitude(props) if z_offset is not None else None
+        roof_z = read_altitude(props, ROOF_ALTITUDE_PROP) if z_offset is not None else None
         if roof_z is not None:
             roof_z -= z_offset
             from_data = True
+        underside = read_altitude(props, UNDERSIDE_PROP) if z_offset is not None else None
+        if underside is not None:
+            underside -= z_offset
 
         blind = bool(props.get("construction_legere")) or props.get("usage_1") in BLIND_USES
         for poly in iter_polygons(feat.get("geometry") or {}):
@@ -315,7 +328,7 @@ def create_buildings_object(data: dict, name: str, collection, offset_x, offset_
 
             identifier = props.get("cleabs") or f"{poly[0][0][0]:.0f}_{poly[0][0][1]:.0f}"
             misses, roof_ok = add_building(
-                bm, layers, rings, height, sample_ground, roof_z, facades.style_of(identifier, zone), blind)
+                bm, layers, rings, height, sample_ground, roof_z, facades.style_of(identifier, zone), blind, underside)
             created += 1
             default_heights += not from_data
             ground_misses += misses

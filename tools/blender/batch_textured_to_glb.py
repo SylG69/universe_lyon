@@ -28,6 +28,7 @@ import facades  # noqa: E402
 import glb  # noqa: E402
 import import_buildings_geojson as buildings  # noqa: E402
 import masking  # noqa: E402
+import passages  # noqa: E402
 import reperes  # noqa: E402
 import roads  # noqa: E402
 import terrain  # noqa: E402
@@ -354,6 +355,14 @@ def run_batch():
         manifest = json.load(f)
     bodies, _, bridges, elevation_of = base.load_ground(manifest)
     detailed = base.ZONE["maquettes"]
+    track = None
+    if base.ZONE is base.zones.ZONES["tramway"]:
+        track = passages.load_track(os.path.join(base.zones.DATA, "transports", "tramway.json"))
+
+    def select(features: list) -> list:
+        features = reperes.without_replaced(features)
+        return features if track is None else passages.open_above(features, track)
+
     city = []
     if detailed:
         city = load_city()
@@ -394,7 +403,7 @@ def run_batch():
                     offset[0], offset[1], base.Z_OFFSET, collection)
                 if info["building_count"]:
                     result.append(base.create_buildings(
-                        filename, info, tile_name, elevation_of(filename), collection, reperes.without_replaced))
+                        filename, info, tile_name, elevation_of(filename), collection, select))
                 result.append(reperes.create(tile_name, b, offset, elevation_of(filename).sample, collection))
             elif info["building_count"]:
                 result.append(base.create_buildings(

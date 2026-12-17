@@ -102,3 +102,21 @@ Emprise X 841500–842500, Y 6519000–6520000.
 | Bellecour | A, D | A : 30103 (842474,8 ; 6519212,0), 46051 (842493,4 ; 6519204,1) | 9, dont 2 dans la zone |
 
 La zone a été agrandie depuis (X 840000–843000, Y 6519000–6522000) ; cette liste n'a pas été recalculée. Juste en dehors de l'ancienne : quais D de Bellecour (30201 et 30202, 35 à 40 m à l'est), gare Saint-Paul (841981,7 ; 6520139,2, 139 m au nord). Saint-Just, terminus de F1, est aussi hors zone, à l'ouest. Aucun arrêt de tramway dans la zone.
+
+## Tramway dans le jeu
+
+Ligne T1, 9 arrêts : Quai Claude Bernard, Rue de l'Université, Saint-André, Guillotière, Liberté, Saxe - Préfecture, Palais Justice Mairie 3e, Part-Dieu Auditorium, Part-Dieu Vivier Merle. Sur le quai : `E` pour monter ou descendre, `N` pour attendre ou aller à l'arrêt suivant. Commencer sur place : `godot --path jeu -- --zone tramway`.
+
+- Préparation : `tools/rail/prepare_tram.py` écrit `data/transports/tramway.json` (axe, écart des voies, quais, ponts, passages).
+- Jeu : `jeu/tram_line.gd` (voie et arrêts), `jeu/tramway.gd` (rames et voyage). Essai : `-- --essai --tram --zone tramway`, qui contrôle aussi que rien n'entre dans le gabarit.
+- Rame : celle du train (`jeu/train.gd`, 42 m) dans une livrée inventée. Une rame modélisée reste à faire.
+- La plateforme est posée sur le relief maillé du jeu. Sur le Rhône, elle a son propre tablier, à côté du pont routier.
+- Part-Dieu : la voie passe en trémie sous le centre commercial. `tools/blender/passages.py` y ouvre le bâtiment, d'après `tramway.json` : après un changement de tracé, régénérer les tuiles traversées.
+
+Choisi ou provisoire :
+
+- horaires : toutes les 7 min en journée, 12 à 15 min sinon, 40 km/h au plus ; remplacés par les horaires TCL s'ils sont dans `reseau.json` ;
+- quais latéraux de 44 m partout, larges de 1,6 à 2,9 m selon la place ; dimensions réelles non relevées ;
+- poteaux tous les 35 m, sans tenir compte des carrefours.
+
+Perrache n'est pas construit : l'arrêt est sous le centre d'échanges, où le relief décrit l'étage du dessus (5 m trop haut). Les rames franchissent le Rhône puis disparaissent avant ; le voyageur est déposé à Quai Claude Bernard.

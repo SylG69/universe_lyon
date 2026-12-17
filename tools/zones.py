@@ -24,7 +24,15 @@ ZONES = {
     # Décor le long de la voie ferrée, entre les deux zones précédentes (voir rail_tiles)
     "ligne": {"extent": None, "z_offset": 160.0, "data": DATA / "zones" / "ligne",
               "maquettes": False, "plans_d_eau": True, "finesse": (1.0, 2048)},
+    # Le long du tramway T1, du Rhône à la Part-Dieu, hors de la zone de Lyon (voir tram_tiles)
+    "tramway": {"extent": None, "z_offset": 160.0, "data": DATA / "zones" / "tramway",
+                "maquettes": False, "plans_d_eau": True},
 }
+TRAM_LINE = "T1"
+# Premier et dernier arrêts construits, et mètres de voie au-delà. Côté Rhône : jusqu'à l'entrée du centre d'échanges
+# de Perrache, dont l'arrêt est sous un bâtiment et où le relief décrit l'étage du dessus
+TRAM_ENDS = ("Quai Claude Bernard", 600), ("Gare Part-Dieu V.Merle", 350)
+TRAM_MARGIN = 200  # m de décor au moins de chaque côté de la voie
 RAIL_MARGIN = 150  # m de décor au moins de chaque côté de la voie
 RAIL_END = 19100  # m depuis Saint-Paul : juste après la halte de Fleurieux
 
@@ -55,9 +63,42 @@ def rail_tiles(line: dict) -> list:
     return sorted(found)
 
 
+def tram_trace(network: dict, way: str = "Aller") -> list:
+    """Points [x, y] du tracé entre les deux bouts de la partie construite, tous les 10 m environ."""
+    direction = network["lignes"][TRAM_LINE]["sens"][way]
+    places = {network["arrets"][str(stop)]["nom"]: s for stop, s in zip(direction["arrets"], direction["abscisses"])}
+    (first, before), (last, after) = TRAM_ENDS
+    low, high = places[first] - before, places[last] + after
+    if places[first] > places[last]:  # sens Retour
+        low, high = places[last] - after, places[first] + before
+    found, done = [], 0.0
+    for a, b in zip(direction["trace"], direction["trace"][1:]):
+        length = math.dist(a[:2], b[:2])
+        count = max(1, math.ceil(length / 10))
+        for k in range(count):
+            s = done + length * k / count
+            if low <= s <= high:
+                found.append([a[i] + (b[i] - a[i]) * k / count for i in (0, 1)])
+        done += length
+    return found
+
+
+def tram_tiles(trace: list) -> list:
+    """Tuiles bordant le tramway et absentes des zones rectangulaires."""
+    found = {(math.floor((x + dx - GRID_ORIGIN[0]) / TILE_SIZE), math.floor((y + dy - GRID_ORIGIN[1]) / TILE_SIZE))
+             for x, y in trace for dx in (-TRAM_MARGIN, 0, TRAM_MARGIN) for dy in (-TRAM_MARGIN, 0, TRAM_MARGIN)}
+    for zone in ZONES.values():
+        if zone["extent"]:
+            found -= set(extent_tiles(zone["extent"]))
+    return sorted(found)
+
+
 def tiles(zone: dict) -> list:
     if zone["extent"]:
         return extent_tiles(zone["extent"])
+    if zone is ZONES["tramway"]:
+        with open(DATA / "transports" / "reseau.json", encoding="utf-8") as f:
+            return tram_tiles(tram_trace(json.load(f)))
     with open(DATA / "rail" / "ligne.json", encoding="utf-8") as f:
         return rail_tiles(json.load(f))
 

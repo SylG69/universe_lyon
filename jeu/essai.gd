@@ -23,6 +23,9 @@ func run(game: Node) -> bool:
 	if "--train" in OS.get_cmdline_user_args():
 		await take_train()
 		return report()
+	if "--tram" in OS.get_cmdline_user_args():
+		await take_tram()
+		return report()
 	if "--metro" in OS.get_cmdline_user_args():
 		await take_metro()
 		return report()
@@ -42,6 +45,7 @@ func run(game: Node) -> bool:
 	await reach_limit()
 	await cross_city()
 	await take_train()
+	await take_tram()
 	await take_metro()
 	return report()
 
@@ -329,6 +333,130 @@ func check_trains(railway: Railway) -> void:
 						clashes["%s et %s" % [places[j][0].number, places[i][0].number]] = "%s, s = %.0f" % [Timetable.clock(time), places[i][1]]
 	check(fastest <= Timetable.TOP_SPEED + 0.1, "vitesse maximale %.0f km/h" % (fastest * 3.6))
 	check(clashes.is_empty(), "aucun train n'en touche un autre (%d cas) %s" % [clashes.size(), str(clashes).left(600)])
+
+
+# ---------------------------------------------------------------- Tramway
+
+## Chaque quai, puis un voyage dans les deux sens, la fin de la ligne et la marche sur la voie.
+func take_tram() -> void:
+	var tram: Tramway = main.tramway
+	if tram.line == null:
+		check(false, "tramway préparé")
+		return
+	var line := tram.line
+	check_metro(line)
+	var last := line.stations.size() - 1
+	for station in last + 1:
+		for way in 2:
+			var at := line.edge(station, way, 10.0, line.width(station, way) / 2)
+			await teleport(at + Vector3.UP * 0.5)
+			await wait(0.6)
+			var gap := player.global_position.y - at.y
+			check(player.is_on_floor() and absf(gap) < 0.2 and line.stop_at(player.global_position) == [station, way],
+				"quai de %s, voie %d, écart de hauteur %.2f m : « %s »" % [line.stations[station].nom, way, gap, main.offer.get("text", "")])
+			if way == 0:
+				player.arm.rotation.y = atan2(-line.right(line.stations[station].s).z, line.right(line.stations[station].s).x) + 0.5
+				await screenshot("tram_quai_%d" % station)
+	# Du trottoir au quai et sur la voie, à pied
+	var walk := line.stations.find_custom(func(station: Dictionary) -> bool: return station.nom == "Guillotière")
+	await teleport(line.edge(walk, 0, line.half + 9.0, 0.5) + Vector3.UP)
+	check(await run_to(line.edge(walk, 0, 12.0, 1.0)) and player.is_on_floor(), "montée sur le quai à pied")
+	check(await run_to(line.edge(walk, 1, 12.0, 1.0)) and line.stop_at(player.global_position) == [walk, 1], "traversée des voies à pied")
+	await check_clearance(line)
+	await ride_tram(tram, 0, last, 0)
+	await ride_tram(tram, last, 0, 1)
+	if await catch_tram(tram, last - 1, 0):
+		await press(KEY_N)
+		check(await wait_until(func() -> bool: return main.playing and tram.boarded.is_empty(), 90.0), "fin de la ligne construite : déposé sur le quai")
+		await wait(0.8)
+		check(player.is_on_floor() and line.stop_at(player.global_position) == [last, 0], "       debout sur le quai")
+	for view: Array in [["pont", 60.0, 250.0], ["tremie", 3130.0, 3200.0], ["rue", 1450.0, 1400.0]]:
+		await look_at_tram(tram, view[0], view[1], view[2])
+
+
+## Rien ne doit se trouver dans le gabarit des rames, tout le long de la ligne.
+func check_clearance(line: TramLine) -> void:
+	var box := PhysicsShapeQueryParameters3D.new()
+	box.shape = BoxShape3D.new()
+	box.shape.size = Vector3(2.6, 2.6, 4.8)
+	var blocked := []
+	var s := 5.0
+	while s < line.length - 5.0:
+		if not main.city.has_ground(line.center(s), 20.0):
+			await main.load_around(line.center(s))
+			await wait(0.1)
+		for way in 2:
+			var ahead := line.point(s + 1.0, way) - line.point(s - 1.0, way)
+			box.transform = Transform3D(Basis.looking_at(ahead), line.point(s, way) + Vector3.UP * 1.85)
+			var hits := player.get_world_3d().direct_space_state.intersect_shape(box).filter(func(hit: Dictionary) -> bool: return hit.collider != player)
+			if hits:
+				blocked.append("%d (voie %d, %s en %s)" % [s, way, hits[0].collider.get_parent().name, line.point(s, way)])
+		s += 5.0
+	check(blocked.is_empty(), "voie dégagée sur %.0f m, obstacles à s = %s" % [line.length, str(blocked)])
+
+
+func catch_tram(tram: Tramway, from: int, way: int) -> bool:
+	var line := tram.line
+	await teleport(line.edge(from, way, 2.0, 1.0) + Vector3.UP * 0.5)
+	await wait(0.5)
+	if action() == "attendre":
+		await press(KEY_N)
+	await wait_until(func() -> bool: return main.playing, 60.0)
+	var ready := func() -> bool:
+		for entry: Dictionary in tram.trains.values():
+			var info := tram.mission(entry)
+			if entry.stop >= 0 and int(info.arrets[entry.stop][0]) == from and int(info.voie) == way:
+				player.global_position = entry.train.place_inside(Train.door_positions()[3], 2.3).origin + Vector3.UP * 0.1
+		return action() == "monter"
+	check(await wait_until(ready, 90.0), "%s : rame à quai" % line.stations[from].nom)
+	await screenshot("tram_a_quai_%d" % way)
+	await press(KEY_E)
+	check(not tram.boarded.is_empty() and player.vehicle, "       montée à bord")
+	return not tram.boarded.is_empty()
+
+
+func ride_tram(tram: Tramway, from: int, to: int, way: int) -> void:
+	if not await catch_tram(tram, from, way):
+		return
+	await wait(12.0)
+	await screenshot("tram_interieur_%d" % way)
+	var line := tram.line
+	for i in 2 * line.stations.size():
+		if not await wait_until(func() -> bool: return main.playing and action() in ["suivante", "descendre"], 60.0):
+			break
+		if action() == "descendre" and int(tram.mission(tram.boarded).arrets[tram.boarded.stop][0]) == to:
+			break
+		await press(KEY_N)
+		await wait_until(func() -> bool: return main.playing and action() == "suivante", 60.0)
+		await wait_until(func() -> bool: return main.playing and action() == "descendre", 60.0)
+	await press(KEY_E)
+	await wait(0.8)
+	check(tram.boarded.is_empty() and line.stop_at(player.global_position) == [to, way] and player.is_on_floor(),
+		"de %s à %s, joueur en %s" % [line.stations[from].nom, line.stations[to].nom, player.global_position])
+
+
+## Vue fixe depuis la voie, au moment où une rame arrive face à la caméra.
+func look_at_tram(tram: Tramway, label: String, from: float, toward: float) -> void:
+	var line := tram.line
+	await main.load_around(line.center(from))
+	var direction := signf(toward - from)
+	for k in 7200:  # avance l'heure jusqu'à ce qu'une rame soit à l'endroit visé
+		main.railway.time = fposmod(main.railway.time + 1.0, MetroLine.DAY)
+		if line.active(main.railway.time).any(func(run: Vector2i) -> bool:
+				var place := line.locate(run, main.railway.time)
+				return not place.is_empty() and absf(place.s - toward) < 8.0 and signf(line.info.missions[run.x].sens) == -direction):
+			break
+	var camera := Camera3D.new()
+	camera.far = 5000
+	camera.fov = 60
+	main.add_child(camera)
+	camera.global_position = line.center(from) + Vector3.UP * 3.2 + line.right(from) * 4.0
+	camera.look_at(line.center(toward) + Vector3.UP * 1.5)
+	camera.make_current()
+	await wait(0.2)
+	await screenshot("tram_%s" % label)
+	camera.queue_free()
+	player.camera.make_current()
 
 
 # ---------------------------------------------------------------- Métro
