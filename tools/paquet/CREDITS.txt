@@ -3,7 +3,7 @@ SOURCES ET LICENCES
 Données transformées pour ce jeu (découpage, simplification, modélisation)
   IGN, BD TOPO, LiDAR HD, BD ORTHO : Licence Ouverte 2.0
   Métropole de Lyon, maquettes 3D : Licence Ouverte
-  SYTRAL Mobilités, lignes, stations et accès du métro : Licence Ouverte 2.0
+  SYTRAL Mobilités, lignes, stations, accès du métro et tramway : Licence Ouverte 2.0
   SNCF, trains et gares (data/rail/voie.json) : ODbL 1.0
     https://opendatacommons.org/licenses/odbl/1-0/
 

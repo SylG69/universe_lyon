@@ -18,7 +18,14 @@ const WALL: Array[Vector2] = [Vector2(1.18, 0.22), Vector2(1.325, 0.42), Vector2
 const GLASS_BAND := 2  # rang dans WALL du tronçon vitré
 const NOSE := 1.7
 
-static var library := {}
+# Couleurs remplacées dans parts(), par livrée ; toutes inventées
+const LIVERIES := {
+	"train": {},
+	"tramway": {"blanc": Color(0.86, 0.83, 0.75), "bleu": Color(0.04, 0.30, 0.25), "siege": Color(0.62, 0.30, 0.08)},
+}
+
+static var library := {}  # livrée: {pièce: maillage}
+static var painting := "train"  # livrée des maillages en cours de dessin
 
 var cars: Array[Node3D] = []
 var leaves := {-1: [], 1: []}  # vantaux par côté de la rame : [nœud, caisse retournée, sens d'ouverture]
@@ -26,10 +33,13 @@ var openings := {-1: 0.0, 1: 0.0}
 var cabin_lights: Array[OmniLight3D] = []
 
 
-func _init() -> void:
-	if library.is_empty():
-		library = {"tete": build_car(true), "milieu": build_car(false), "porte": build_leaf(),
+func _init(livery := "train") -> void:
+	if livery not in library:
+		painting = livery
+		library[livery] = {"tete": build_car(true), "milieu": build_car(false), "porte": build_leaf(),
 			"tete_interieur": build_inside(true), "milieu_interieur": build_inside(false)}
+		painting = "train"
+	var meshes: Dictionary = library[livery]
 	for i in CARS:
 		var car := Node3D.new()
 		add_child(car)
@@ -40,12 +50,12 @@ func _init() -> void:
 			holder.rotation.y = PI  # même caisse de tête, retournée
 		car.add_child(holder)
 		var end := i == 0 or tail
-		add_part(holder, library.tete if end else library.milieu, 0.0)
-		add_part(holder, library.tete_interieur if end else library.milieu_interieur, 180.0)
+		add_part(holder, meshes.tete if end else meshes.milieu, 0.0)
+		add_part(holder, meshes.tete_interieur if end else meshes.milieu_interieur, 180.0)
 		for side: int in [-1, 1]:
 			for door in DOORS:
 				for way: float in [-1.0, 1.0]:
-					var leaf := add_part(holder, library.porte, 250.0)
+					var leaf := add_part(holder, meshes.porte, 250.0)
 					leaf.position = Vector3(side * 1.33, 0, door + way * DOOR_HALF / 2)
 					leaf.scale.x = side
 					leaves[side * (-1 if tail else 1)].append([leaf, way, leaf.position.z])
@@ -126,7 +136,7 @@ static func paint(color: Color, roughness := 0.4, metallic := 0.0) -> StandardMa
 static func parts() -> Dictionary:
 	var glass := paint(Color(0.10, 0.14, 0.16, 0.42), 0.05, 0.3)
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	return {
+	var found := {
 		"blanc": paint(Color(0.82, 0.83, 0.84)), "bleu": paint(Color(0.03, 0.16, 0.42)),
 		"sombre": paint(Color(0.07, 0.075, 0.08), 0.6), "toit": paint(Color(0.45, 0.46, 0.48), 0.7),
 		"vitre": glass, "phare": Track.light_material(Color(1.0, 0.97, 0.9), 3.0),
@@ -135,6 +145,9 @@ static func parts() -> Dictionary:
 		"siege": paint(Color(0.10, 0.22, 0.42), 0.9), "barre": paint(Color(0.85, 0.62, 0.08), 0.4),
 		"plafonnier": Track.light_material(Color(1.0, 0.97, 0.9), 1.6),
 	}
+	for part: String in LIVERIES[painting]:
+		found[part].albedo_color = LIVERIES[painting][part]
+	return found
 
 
 ## Outil de dessin emprunté à Track, avec les matériaux de la rame.

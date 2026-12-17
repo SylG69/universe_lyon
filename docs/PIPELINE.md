@@ -55,10 +55,15 @@ python tools/rail/prepare_metro.py                       # métro : tunnels, sta
 python tools/rail/prepare_voie.py                        # voie, quais et trains pour le jeu
 python tools/ign/fetch_ign_tiles.py --zone ligne
 python tools/blender/batch_textured_to_glb.py --zone ligne
+python tools/ign/fetch_ign_tiles.py --zone tramway
+python tools/rail/prepare_tram.py                        # avec bpy ; avant les tuiles, qui ouvrent les bâtiments sur la voie
+python tools/blender/batch_textured_to_glb.py --zone tramway
 python tools/ign/fetch_horizon.py                        # relief lointain, commun à tout le jeu
 ```
 
-Le jeu réunit les trois zones en un seul monde, à l'origine de Lyon (`City.SOURCES`).
+La zone `tramway` (18 tuiles) borde la ligne T1 et demande `data/transports/reseau.json`. Elle est en volumes simples de la BD TOPO : les maquettes du 3e et du 7e ne sont pas téléchargées.
+
+Le jeu réunit les quatre zones en un seul monde, à l'origine de Lyon (`City.SOURCES`).
 
 - Elle est à l'ouest de `GRID_ORIGIN` : les numéros de tuiles en X sont négatifs (`tile_x-4_y55`).
 - Hors Métropole, pas de maquettes : volumes simples et ponts de la BD TOPO sous la photo aérienne.

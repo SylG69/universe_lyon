@@ -152,15 +152,15 @@ def altitudes(name, x, y, s, places, stations):
 class Obstacles:
     """Bâtiments et chaussées autour d'un point, pour poser les accès sur un trottoir ou une place."""
 
-    def __init__(self):
+    def __init__(self, data=zones.DATA):
         self.buildings, self.roads = [], []
-        for path in sorted((zones.DATA / "tuiles_geojson").glob("*.geojson")):
+        for path in sorted((data / "tuiles_geojson").glob("*.geojson")):
             for feature in json.loads(path.read_text(encoding="utf-8"))["features"]:
                 shape = feature["geometry"]
                 for polygon in shape["coordinates"] if shape["type"] == "MultiPolygon" else [shape["coordinates"]]:
                     ring = np.array([p[:2] for p in polygon[0]], dtype=np.float64)
                     self.buildings.append((ring.min(axis=0), ring.max(axis=0), ring))
-        for feature in json.loads((zones.DATA / "rues.geojson").read_text(encoding="utf-8"))["features"]:
+        for feature in json.loads((data / "rues.geojson").read_text(encoding="utf-8"))["features"]:
             width = feature["properties"].get("largeur_de_chaussee")
             if width and feature["geometry"]["type"] == "LineString":
                 line = np.array([p[:2] for p in feature["geometry"]["coordinates"]], dtype=np.float64)

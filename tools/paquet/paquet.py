@@ -19,10 +19,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 NAME = "Universe Lyon"
 SYSTEMS = {"windows": ("Windows", "UniverseLyon.exe"), "linux": ("Linux", "UniverseLyon.x86_64")}
-ZONES = ["", "zones/fleurieux", "zones/ligne"]
+ZONES = ["", "zones/fleurieux", "zones/ligne", "zones/tramway"]
 # Ce que lit le jeu ; tout le reste de data/ (sources, relief brut, cache) reste en dehors du paquet
 ZONE_FILES = ["tiles_offsets.json", "rues.geojson", "eau.geojson"]
-SHARED_FILES = ["horizon/*", "personnages/*.glb", "rail/voie.json", "transports/metro.json", "vehicules/*.glb"]
+SHARED_FILES = ["horizon/*", "personnages/*.glb", "rail/voie.json", "transports/metro.json", "transports/tramway.json",
+                "vehicules/*.glb"]
 REQUIRED = ["tiles_offsets.json", "rues.geojson", "personnages/*.glb"]
 READY = "tuiles_pretes"  # tuiles préparées par le jeu dans l'éditeur, le seul à savoir compresser les photos
 LIMIT = 2 * 1024 ** 3  # taille maximale d'un fichier de release GitHub

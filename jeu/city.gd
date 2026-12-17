@@ -11,10 +11,12 @@ const SOURCES := [
 	{"data": "", "z_offset": 160.0, "mirror": true},
 	{"data": "/zones/ligne", "z_offset": 160.0, "mirror": false},
 	{"data": "/zones/fleurieux", "z_offset": 240.0, "mirror": false},
+	{"data": "/zones/tramway", "z_offset": 160.0, "mirror": false},
 ]
 const STARTS := {
 	"lyon": {"start": Vector3(152, 10, 90), "start_yaw": 0.7},  # pont Bonaparte, face à la cathédrale
 	"fleurieux": {"start": Vector3(-13785, 210, -8100), "start_yaw": 0.0},  # près de la mairie
+	"tramway": {"start": Vector3(1208, 12, 578), "start_yaw": 0.0},  # arrêt Guillotière
 }
 # Matériaux de tools/blender dessinés par un shader
 const CALCULATED := {"Mat_Facade": "facade", "Mat_Toiture": "toiture", "Mat_Building_Wall": "wall"}

@@ -124,7 +124,7 @@ Les points cochés sont décidés, les autres restent à trancher plus tard.
    - Bus : plus tard.
    - Commencé : train entre Saint-Paul et Fleurieux, gares intermédiaires comprises ([FERROVIAIRE.md](FERROVIAIRE.md)).
    - Commencé : métro A, C, D et funiculaires, 13 stations accessibles à pied ([TRANSPORTS.md](TRANSPORTS.md#métro-et-funiculaires-dans-le-jeu)).
-   - À faire : le tramway. Aucun arrêt n'est dans la zone construite ; T1 passe 200 m à l'est (Liberté, Guillotière) : il faut d'abord de nouvelles tuiles rive gauche.
+   - Commencé : tramway T1, 9 arrêts de Quai Claude Bernard à la Part-Dieu ([TRANSPORTS.md](TRANSPORTS.md#tramway-dans-le-jeu)). Perrache et le reste de la ligne à faire.
 3. [ ] **Quêtes** : missions, PNJ, police, pompiers.
 4. [ ] **Éditeur de personnage** : genre (homme, femme et autres genres, de façon inclusive), habits, coupe de cheveux, etc.
 

@@ -18,6 +18,7 @@ PATH_LIFT = 0.09
 
 SIDEWALK = 2.0  # ajouté de chaque côté d'une route sur un pont
 DECK_THICKNESS = 1.0
+FOOTBRIDGE_RISE = 4.0, 15.0  # m au-dessus du sol : une passerelle peut finir en l'air, contre un bâtiment
 PARAPET_HEIGHT = 1.0
 PARAPET_WIDTH = 0.25
 
@@ -101,9 +102,11 @@ def set_bridge_heights(bridges, ground):
     """
     Les extrémités d'un pont reposent sur le terrain ; entre elles, la pente est régulière.
     Les altitudes BD TOPO ne servent que de repli : certaines décrivent le quai sous le pont.
+    Exception : le bout d'une passerelle piétonne donné bien au-dessus du sol y reste.
     """
     links = defaultdict(list)
     fallback = {}
+    paths = {node for s in bridges if s.is_path for node in s.nodes}
     for s in bridges:
         a, b = s.nodes
         links[a].append((b, sum(s.lengths)))
@@ -114,7 +117,8 @@ def set_bridge_heights(bridges, ground):
     for node, neighbours in links.items():
         if len(neighbours) == 1:
             z = float(ground(*node))
-            heights[node] = fallback[node] if math.isnan(z) else z + ROAD_LIFT
+            raised = node in paths and FOOTBRIDGE_RISE[0] < fallback[node] - z < FOOTBRIDGE_RISE[1]
+            heights[node] = fallback[node] if math.isnan(z) or raised else z + ROAD_LIFT
             fixed.add(node)
         else:
             heights[node] = 0.0

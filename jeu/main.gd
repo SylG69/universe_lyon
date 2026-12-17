@@ -1,10 +1,10 @@
 extends Node3D
 ## Point d'entrée : charge la ville puis lance la partie.
 ## godot --path jeu                  jouer
-## godot --path jeu -- --zone fleurieux    commencer à Fleurieux (lieux de City.STARTS)
+## godot --path jeu -- --zone fleurieux    commencer à Fleurieux, ou « tramway » : place Gabriel Péri (lieux de City.STARTS)
 ## godot --path jeu -- --captures    enregistrer des vues dans data/rendus/
 ## --sans-lod, avec tout le reste : géométrie complète à toute distance, pour juger l'effet de la simplification
-## godot --path jeu -- --essai       parcours automatique de contrôle (essai.gd) ; avec --train ou --metro, une partie seulement
+## godot --path jeu -- --essai       parcours automatique de contrôle (essai.gd) ; avec --train, --tram ou --metro, une partie seulement
 
 
 var city := City.new()
@@ -15,6 +15,7 @@ var player := Player.new()
 var horizon := Horizon.new()
 var railway := Railway.new()
 var metro := Metro.new()
+var tramway := Tramway.new()
 var playing := false
 var character := ""
 var zone_name := "lyon"
@@ -83,6 +84,8 @@ func load_city() -> bool:
 	railway.set_process(railway.setup(city))
 	add_child(metro)
 	metro.set_process(metro.setup(city, railway))
+	add_child(tramway)
+	tramway.set_process(tramway.setup(city, railway))
 	await wait_for_city()
 	hud.loading.hide()
 	return true
@@ -114,9 +117,13 @@ func _process(_delta: float) -> void:
 		return
 	city.set_focus(player.global_position)
 	offer = metro.offer()
+	if railway.boarded:
+		offer = railway.offer()
+	elif tramway.line and not metro.underground and (offer.is_empty() or tramway.boarded):
+		offer = tramway.offer()
 	if offer.is_empty() and not metro.underground and railway.is_processing():
 		offer = railway.offer()
-	if railway.is_processing() or metro.is_processing():
+	if railway.is_processing() or metro.is_processing() or tramway.line:
 		hud.offer.text = offer.get("text", "")
 		hud.clock.text = Timetable.clock(railway.time)
 
@@ -144,6 +151,8 @@ func start_game(resume: bool) -> void:
 	player.fell_in_water.connect(hud.show_message.bind("Plouf ! Retour sur la berge."))
 	railway.player = player
 	railway.message.connect(hud.show_message)
+	tramway.player = player
+	tramway.message.connect(hud.show_message)
 	metro.player = player
 	metro.message.connect(hud.show_message)
 	metro.underground_changed.connect(show_underground)
@@ -160,7 +169,7 @@ func start_game(resume: bool) -> void:
 	var timer := Timer.new()
 	timer.wait_time = 0.3
 	timer.timeout.connect(func() -> void:
-		hud.street.text = metro.place_name() if metro.underground else city.street_at(player.global_position))
+		hud.street.text = metro.place_name() if metro.underground else tramway.place_name() if tramway.boarded else city.street_at(player.global_position))
 	add_child(timer)
 	timer.start()
 
@@ -183,6 +192,8 @@ func save_path() -> String:
 func go_to_start() -> void:
 	if railway.boarded:
 		railway.put_down(player.last_dry)
+	if tramway.boarded:
+		tramway.put_down(player.last_dry)
 	if metro.underground:
 		if player.vehicle:
 			player.leave_vehicle(player.last_dry)
@@ -194,7 +205,7 @@ func go_to_start() -> void:
 
 ## La ville est masquée sous terre : rien n'en est visible.
 func show_underground(under: bool) -> void:
-	for node: Node3D in [city, horizon, railway]:
+	for node: Node3D in [city, horizon, railway, tramway]:
 		node.visible = not under
 	ambiance.set_underground(under)
 	water.set_process(not under)
@@ -212,23 +223,29 @@ func use_transport(key: Key) -> void:
 				await load_around(front)
 			metro.surface(kiosk, ground_below(front + Vector3.UP * 2))
 		return
+	var line: Node3D = railway  # Railway et Tramway proposent les mêmes actions
+	if tramway.boarded or (tramway.line and not railway.boarded and tramway.offer()):
+		line = tramway
 	match [key, offer.get("action", "")]:
 		[KEY_E, "monter"]:
-			railway.board()
+			line.board()
 		[KEY_E, "descendre"]:
-			railway.leave()
+			line.leave()
 		[KEY_N, "attendre"], [KEY_N, "suivante"], [KEY_N, "descendre"]:
-			if railway.boarded and railway.next_stop() < 0:
+			if line.boarded and line.next_stop() < 0:
 				return
 			var was_playing := playing
 			playing = false
-			railway.set_process(false)
-			var there := railway.skip()
+			var moving := [railway, metro, tramway].filter(func(node: Node3D) -> bool: return node.is_processing())
+			for node: Node3D in moving:
+				node.set_process(false)
+			var there: Vector3 = line.skip()
 			hud.loading.show()
 			city.set_focus(there)
 			await wait_for_city()
 			hud.loading.hide()
-			railway.set_process(true)
+			for node: Node3D in moving:
+				node.set_process(true)
 			playing = was_playing
 
 
